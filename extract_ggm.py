@@ -6,7 +6,11 @@ direct uit de officiële GGM-repository van Gemeente Delft op GitHub.
 Genereert:
     ggm_objecttypen.json          959 objecttypen met naam, definitie, pad, attributen
     ggm_attributen.json           4534 attributen met type, definitie, waardelijst en referenties
-    ggm_relaties_per_object.json  425 relaties (uml:Association) per objecttype
+    relaties.json                 alle relaties (associatie, aggregatie/compositie,
+                                  generalisatie) op EAID, met OpenMetadata-type
+                                  (issue #1); bron voor ggmRelaties/ggmRelatiesData
+    ggm_relaties_per_object.json  VEROUDERD: alleen associaties met twee ownedEnds
+                                  (ca. 39%), op naam; blijft tot de loader over is
     ggm_domeinen_skos.jsonld      SKOS-domeinstructuur (vereist ook mkdocs.yml)
     ggm_modellen.json             EA-packages (modellen) met hun documentatie
     ggm_extractie_rapport.json    verantwoording: uitgesloten classes, duplicaten,
@@ -662,6 +666,160 @@ def extraheer_relaties(root, objecttypen):
 
 
 # ==============================================================================
+# Stap 3b: Alle relaties op EAID (issue #1, getypeerde relaties)
+# ==============================================================================
+#
+# Waarom een tweede extractie: extraheer_relaties() leest uml:Association met
+# twee <ownedEnd>-elementen. In de EA-export staan navigeerbare uiteinden echter
+# als ownedAttribute in de class, waardoor ca. 60% van de associaties wegvalt;
+# generalisaties worden helemaal niet gelezen. Deze functie leest de
+# connectorsectie van de EA-extensie, waar elke relatie compleet staat:
+# soort, naam, stereotype, richting, rollen, multipliciteit en aggregatievorm.
+
+# EA-type -> in scope voor de glossary
+RELATIE_SOORTEN = {"Association", "Aggregation", "Generalization"}
+
+
+def _attr_eindigend_op(elem, suffix):
+    for k, v in elem.attrib.items():
+        if k.endswith(suffix):
+            return v
+    return None
+
+
+def _mult_ea(m):
+    """Multipliciteit zoals in het GGM; alleen opschonen (-1 -> *)."""
+    if not m or not m.strip():
+        return None
+    return m.strip().replace("-1", "*")
+
+
+def _tekst_of_none(v):
+    v = (v or "").strip()
+    return v if v and v.lower() != "nan" else None
+
+
+def extraheer_relaties_eaid(root, objecttypen, rapport):
+    """
+    Lees alle connectors uit de EA-extensie en vertaal ze naar regels voor
+    OpenMetadata volgens het mappingbesluit van issue #1:
+
+      Generalization                 -> broader   (van subtype naar supertype)
+      Aggregation met vorm           -> partOf    (van deel naar geheel; het geheel
+                                                   is het uiteinde met composite/shared)
+      Aggregation zonder vorm        -> relatedTo (van EA-bron naar EA-doel)
+      Association                    -> relatedTo (van EA-bron naar EA-doel)
+
+    Alleen relaties waarvan beide uiteinden een geladen objecttype zijn (op
+    ea_id) worden opgenomen; de rest komt met reden in 'niet_geladen'.
+    De GGM-gegevens (naam, rollen, multipliciteit, richting) worden niet
+    aangevuld of verbeterd: wat het GGM niet geeft, blijft leeg.
+    """
+    ext = next((e for e in root if e.tag.split("}")[-1] == "Extension"), None)
+    if ext is None or ext.find("connectors") is None:
+        print("    WAARSCHUWING: geen EA-connectorsectie gevonden; relaties.json blijft leeg.")
+        return {"relaties": [], "niet_geladen": [], "statistiek": {}}
+
+    # Elementtype/stereotype uit de extensie, voor de reden van niet laden
+    el_info = {}
+    elementen = ext.find("elements")
+    for e in (elementen if elementen is not None else []):
+        props = e.find("properties")
+        el_info[_attr_eindigend_op(e, "idref")] = (
+            _attr_eindigend_op(e, "type"), props.get("stereotype") if props is not None else None)
+
+    geladen = {o["ea_id"]: o for o in objecttypen if o.get("ea_id")}
+
+    def eindpunt(node):
+        eid = _attr_eindigend_op(node, "idref")
+        model, role, typ = node.find("model"), node.find("role"), node.find("type")
+        return {
+            "ea_id": eid,
+            "naam": geladen[eid]["naam"] if eid in geladen else
+                    ((model.get("name") or "").strip() if model is not None else None),
+            "rol": _tekst_of_none(role.get("name")) if role is not None else None,
+            "mult": _mult_ea(typ.get("multiplicity")) if typ is not None else None,
+            "aggregatie": (typ.get("aggregation") if typ is not None else None) or "none",
+        }
+
+    relaties, niet_geladen = [], []
+    for c in ext.find("connectors"):
+        props = c.find("properties")
+        ea_type = props.get("ea_type") if props is not None else None
+        if ea_type not in RELATIE_SOORTEN:
+            continue
+        bron, doel = eindpunt(c.find("source")), eindpunt(c.find("target"))
+        tags = {t.get("name"): t.get("value") for t in c.findall("tags/tag")}
+        basis = {
+            "ea_id": _attr_eindigend_op(c, "idref"),
+            "ea_type": ea_type,
+            "naam": _tekst_of_none(c.get("name")),
+            "stereotype": props.get("stereotype"),
+            "richting": props.get("direction"),
+        }
+
+        ontbrekend = [ep for ep in (bron, doel) if ep["ea_id"] not in geladen]
+        if ontbrekend:
+            redenen = []
+            for ep in ontbrekend:
+                etype, stereo = el_info.get(ep["ea_id"], (None, None))
+                if etype != "uml:Class":
+                    redenen.append(f"uiteinde is {etype or 'onbekend element'}"
+                                   + (f" ({stereo})" if stereo else ""))
+                else:
+                    redenen.append("uiteinde is geen geladen objecttype (uitgesloten of duplicaat)")
+            niet_geladen.append({**basis, "reden": "; ".join(sorted(set(redenen))),
+                                 "bron": {"ea_id": bron["ea_id"], "naam": bron["naam"]},
+                                 "doel": {"ea_id": doel["ea_id"], "naam": doel["naam"]}})
+            continue
+
+        # Mapping naar OpenMetadata (zie issue #1, stap 3)
+        if ea_type == "Generalization":
+            soort, om_type, van, naar = "generalisatie", "broader", bron, doel
+        elif ea_type == "Aggregation":
+            heel_bron = bron["aggregatie"] in ("composite", "shared")
+            heel_doel = doel["aggregatie"] in ("composite", "shared")
+            if heel_bron or heel_doel:
+                geheel = bron if heel_bron else doel
+                deel = doel if heel_bron else bron
+                soort = "compositie" if geheel["aggregatie"] == "composite" else "aggregatie"
+                om_type, van, naar = "partOf", deel, geheel
+            else:
+                soort, om_type, van, naar = "aggregatie (vorm onbepaald)", "relatedTo", bron, doel
+        else:
+            soort, om_type, van, naar = "associatie", "relatedTo", bron, doel
+
+        relaties.append({
+            **basis,
+            "soort": soort,
+            "om_type": om_type,
+            "van": {k: van[k] for k in ("ea_id", "naam", "rol", "mult")},
+            "naar": {k: naar[k] for k in ("ea_id", "naam", "rol", "mult")},
+            "toelichting": _tekst_of_none(tags.get("toelichting")),
+            "gemma_guid": _tekst_of_none(tags.get("GEMMA-guid")),
+        })
+
+    # Statistiek; lijnen in OpenMetadata: één per (paar termen, type)
+    lijnen = Counter((frozenset((r["van"]["ea_id"], r["naar"]["ea_id"])), r["om_type"]) for r in relaties)
+    statistiek = {
+        "relaties": len(relaties),
+        "per_om_type": dict(Counter(r["om_type"] for r in relaties)),
+        "per_soort": dict(Counter(r["soort"] for r in relaties)),
+        "lijnen_in_openmetadata": len(lijnen),
+        "samenvallend": sum(n - 1 for n in lijnen.values() if n > 1),
+        "zelfrelaties": sum(1 for r in relaties if r["van"]["ea_id"] == r["naar"]["ea_id"]),
+        "zonder_naam": sum(1 for r in relaties if r["ea_type"] != "Generalization" and not r["naam"]),
+        "niet_geladen": len(niet_geladen),
+        "niet_geladen_per_reden": dict(Counter(n["reden"] for n in niet_geladen)),
+    }
+    rapport["relaties"] = statistiek
+    print(f"    {statistiek['relaties']} relaties {statistiek['per_om_type']}, "
+          f"{statistiek['lijnen_in_openmetadata']} lijnen in OpenMetadata "
+          f"({statistiek['samenvallend']} samenvallend), {len(niet_geladen)} niet geladen")
+    return {"relaties": relaties, "niet_geladen": niet_geladen, "statistiek": statistiek}
+
+
+# ==============================================================================
 # Stap 4: Modellen (EA-packages) met documentatie
 # ==============================================================================
 
@@ -790,6 +948,13 @@ def main():
     relaties = extraheer_relaties(root, objecttypen)
     pad = uitvoer / "ggm_relaties_per_object.json"
     pad.write_text(json.dumps(relaties, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"  → {pad} (verouderd, alleen voor de loader van v1.1.0)")
+
+    print("  Relaties op EAID (alle soorten) ...")
+    relaties_eaid = extraheer_relaties_eaid(root, objecttypen, rapport)
+    pad = uitvoer / "relaties.json"
+    pad.write_text(json.dumps({"ggm_versie": ref, **relaties_eaid}, ensure_ascii=False, indent=2),
+                   encoding="utf-8")
     print(f"  → {pad}")
 
     # --- Modellen (EA-packages) met documentatie ---

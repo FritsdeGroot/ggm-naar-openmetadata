@@ -38,6 +38,9 @@ from om_ggm_metadata import (
     ensure_custom_properties, haal_alle_termen, TermIndex,
     hernoem_term, werk_ggm_metadata_bij, TERM_FIELDS,
 )
+from om_ggm_relaties import (
+    ensure_relatie_properties, synchroniseer_relaties, relaties_tekst,
+)
 
 
 GLOSSARY_NAME = "GGM_Objecttypen"
@@ -196,8 +199,10 @@ def load_relaties(path):
     return by_key
 
 
-def build_description(objecttype, relaties=None, disambiguation_map=None):
-    """Bouw de glossary-term-beschrijving: definitie + attributenlijst + relaties."""
+def build_description(objecttype, relaties=None, disambiguation_map=None, relations_text=None):
+    """Bouw de glossary-term-beschrijving: definitie + attributenlijst + relaties.
+    Met relations_text (uit relaties.json) wordt die tekst gebruikt in plaats van
+    de verouderde lijst uit ggm_relaties_per_object.json."""
     desc = objecttype["definitie"] or objecttype["naam"]
 
     attrs = [a for a in objecttype["attributen"] if a["naam"]]
@@ -210,10 +215,10 @@ def build_description(objecttype, relaties=None, disambiguation_map=None):
             lines.append(f"- ... en {len(attrs) - MAX_ATTRS_IN_DESCRIPTION} meer")
         desc += "\n\n**Attributen:**\n" + "\n".join(lines)
 
-    if relaties:
+    if relations_text is None and relaties:
         relations_text = build_relations_text(relaties, disambiguation_map or {})
-        if relations_text:
-            desc += "\n\n" + relations_text
+    if relations_text:
+        desc += "\n\n" + relations_text
 
     return desc
 
@@ -769,6 +774,9 @@ Voorbeelden:
   # Eenvoudigst: versie opgeven, alle paden worden automatisch bepaald
   python3 ggm_objecttypen_naar_openmetadata.py --versie v2.5.1 --alle --met-attributen --met-relaties
 
+  # Lokale afwijkingen in relaties herstellen volgens het GGM (standaard: alleen melden)
+  python3 ggm_objecttypen_naar_openmetadata.py --versie v2.5.1 --alle --met-relaties --ggm-leidend
+
   # Specifiek domein testen
   python3 ggm_objecttypen_naar_openmetadata.py --versie v2.5.1 --domein "Economie"
 
@@ -782,8 +790,14 @@ Voorbeelden:
     parser.add_argument("--namen", default=None, help="Pad naar ggm_naam_disambiguatie.json (overschrijft --versie)")
     parser.add_argument("--attributen", default=None, help="Pad naar ggm_attributen.json (overschrijft --versie)")
     parser.add_argument("--met-attributen", action="store_true", help="Laad ook attributen als child glossary terms onder elk objecttype")
-    parser.add_argument("--relaties", default=None, help="Pad naar ggm_relaties_per_object.json (overschrijft --versie)")
-    parser.add_argument("--met-relaties", action="store_true", help="Voeg relaties tussen objecttypen (uit uml:Association) toe aan de beschrijving en als relatedTerms")
+    parser.add_argument("--relaties", default=None,
+                        help="Pad naar relaties.json (overschrijft --versie). Ontbreekt dat bestand, "
+                             "dan wordt het verouderde ggm_relaties_per_object.json gebruikt")
+    parser.add_argument("--met-relaties", action="store_true",
+                        help="Laad relaties tussen objecttypen als getypeerde relatedTerms (relatedTo, partOf, "
+                             "broader) met de custom properties ggmRelaties en ggmRelatiesData")
+    parser.add_argument("--ggm-leidend", action="store_true",
+                        help="Herstel lokale afwijkingen in de relaties volgens het GGM (standaard: alleen melden)")
     parser.add_argument("--forceer-omschrijving", action="store_true", help="Werk bij reeds bestaande termen de omschrijving bij als deze afwijkt van de berekende waarde (objecttypen en attributen)")
     parser.add_argument("--domein", help="Naam van het te laden hoofddomein (exact zoals in ggm_objecttypen.json)")
     parser.add_argument("--alle", action="store_true", help="Laad alle hoofddomeinen")
@@ -804,7 +818,8 @@ Voorbeelden:
     pad_mapping      = resolve_data_pad(v, "ggm_pad_naar_domain.json",       args.mapping)
     pad_namen        = resolve_data_pad(v, "ggm_naam_disambiguatie.json",    args.namen)
     pad_attributen   = resolve_data_pad(v, "ggm_attributen.json",            args.attributen)
-    pad_relaties     = resolve_data_pad(v, "ggm_relaties_per_object.json",   args.relaties)
+    pad_relaties     = resolve_data_pad(v, "relaties.json",                  args.relaties)
+    pad_relaties_oud = resolve_data_pad(v, "ggm_relaties_per_object.json",   None)
 
     if v:
         print(f"GGM-versie: {v}  (datamap: data/{v}/)\n")
@@ -839,10 +854,24 @@ Voorbeelden:
         print(f"Attributenbestand geladen: {len(attributen_map)} objecttypen, {total_attrs} attributen.\n")
 
     relaties_map = {}
+    relaties_json = None          # nieuw (issue #1): relaties.json op EAID
+    naam_van_eaid = {}
     if args.met_relaties:
-        relaties_map = load_relaties(pad_relaties)
-        total_rel = sum(len(v) for v in relaties_map.values())
-        print(f"Relatiebestand geladen: {len(relaties_map)} objecttypen, {total_rel} relatie-regels.\n")
+        if os.path.exists(pad_relaties) and not args.zonder_ggm_metadata:
+            with open(pad_relaties, "r", encoding="utf-8") as f:
+                relaties_json = json.load(f)
+            naam_van_eaid = {o["ea_id"]: resolve_term_name(o, disambiguation_map)
+                             for o in objecttypen if o.get("ea_id")}
+            st = relaties_json.get("statistiek", {})
+            print(f"Relatiebestand geladen: {len(relaties_json['relaties'])} relaties "
+                  f"{st.get('per_om_type', '')}, {len(relaties_json.get('niet_geladen', []))} niet te laden.\n")
+        else:
+            print(f"WAARSCHUWING: {pad_relaties} niet gevonden (of --zonder-ggm-metadata); het verouderde")
+            print(f"             {pad_relaties_oud} wordt gebruikt: alleen een deel van de associaties,")
+            print("             zonder relatietypen. Draai extract_ggm.py opnieuw voor relaties.json.\n")
+            relaties_map = load_relaties(pad_relaties_oud)
+            total_rel = sum(len(v) for v in relaties_map.values())
+            print(f"Relatiebestand geladen: {len(relaties_map)} objecttypen, {total_rel} relatie-regels.\n")
 
     session = get_session()
     voortgang = Voortgang(hartslag=60)
@@ -964,9 +993,15 @@ Voorbeelden:
                 print(f"  WAARSCHUWING: Domain '{domain_fqn}' niet gevonden, term wordt zonder domain-koppeling aangemaakt.")
 
             obj_relaties = relaties_map.get((obj["naam"], tuple(obj["pad"])), []) if args.met_relaties else []
-            description = build_description(obj, obj_relaties, disambiguation_map)
+            rel_tekst = None
+            if relaties_json is not None and obj.get("ea_id"):
+                rel_tekst = relaties_tekst(obj["ea_id"], relaties_json["relaties"], naam_van_eaid)
+            description = build_description(obj, obj_relaties, disambiguation_map, relations_text=rel_tekst)
             term_name = resolve_term_name(obj, disambiguation_map)
 
+            # Relaties uit relaties.json worden na het laden van alle termen in een
+            # aparte pass gelegd (beide uiteinden bestaan dan); alleen het verouderde
+            # bestand gebruikt nog de koppeling per term hieronder.
             related_term_fqns = None
             if obj_relaties:
                 related_term_fqns = []
@@ -1005,6 +1040,22 @@ Voorbeelden:
                     print(f"    -> {n_ok} attributen ok" + (f", {n_err} fouten" if n_err else ""))
 
         print()
+
+    if relaties_json is not None:
+        if rapport is None:
+            print("WAARSCHUWING: relaties overgeslagen; daarvoor zijn EAID's (ggmEaId) nodig.")
+        else:
+            voortgang.fase("Relaties (getypeerd)")
+            nieuw_props = ensure_relatie_properties(session)
+            if nieuw_props:
+                print(f"Custom properties aangemaakt: {', '.join(nieuw_props)}")
+            alleen = None
+            if args.domein:
+                alleen = {o["ea_id"] for o in objecttypen if o["domein"] in te_laden and o.get("ea_id")}
+            rapport["relaties"] = synchroniseer_relaties(
+                session, glossary_id, relaties_json, release,
+                ggm_leidend=args.ggm_leidend, alleen_eaids=alleen)
+            print()
 
     if rapport is not None:
         voortgang.fase("Runrapport")

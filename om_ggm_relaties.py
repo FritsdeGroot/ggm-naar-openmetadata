@@ -166,8 +166,14 @@ def bouw_properties(term_eaid, relaties, naam_van_eaid, lijnen_eaid, release):
                 continue  # zelfrelatie één keer tonen
             pijl = "→" if perspectief == "van" else "←"
             soort = r["soort"]
+            if soort == "generalisatie":
+                # Rol in de structuur (MIM), geen verzonnen naam; GGM-naam erachter als die er is
+                rol = "supertype" if perspectief == "van" else "subtype"
+                label = f"{pijl} {rol} [generalisatie]" + (f" ({r['naam']})" if r["naam"] else "")
+            else:
+                label = f"{pijl} {r['naam'] or '(zonder naam)'} [{soort}]"
             rijen.append({
-                TABEL_KOLOMMEN[0]: f"{pijl} {r['naam'] or '(zonder naam)'} [{soort}]",
+                TABEL_KOLOMMEN[0]: label,
                 TABEL_KOLOMMEN[1]: naam_van_eaid.get(ander["ea_id"], ander["naam"]),
                 TABEL_KOLOMMEN[2]: f"{eigen['mult'] or '-'} / {ander['mult'] or '-'}",
             })
@@ -189,16 +195,45 @@ def bouw_properties(term_eaid, relaties, naam_van_eaid, lijnen_eaid, release):
 
 
 def relaties_tekst(term_eaid, relaties, naam_van_eaid):
-    """'**Relaties:**'-sectie voor de beschrijving, uit dezelfde bron als de properties."""
-    regels = []
+    """Relatiesecties voor de beschrijving, uit dezelfde bron als de properties.
+
+    Generalisaties staan als Supertypen/Subtypen; overige relaties in hun
+    leesrichting zoals in het GGM: eerst die vanuit dit objecttype, dan die
+    vanuit andere objecttypen naar dit objecttype."""
+    dit = naam_van_eaid.get(term_eaid, "dit objecttype")
+    supertypen, subtypen, uit, naar = set(), set(), set(), set()
     for r in relaties:
-        for eigen, ander, pijl in ((r["van"], r["naar"], ""), (r["naar"], r["van"], "(omgekeerd) ")):
-            if eigen["ea_id"] != term_eaid or (pijl and r["van"]["ea_id"] == r["naar"]["ea_id"]):
-                continue
-            naam = r["naam"] or ("is specialisatie van" if r["soort"] == "generalisatie" else "heeft relatie met")
-            mult = f" ({ander['mult']})" if ander.get("mult") else ""
-            regels.append(f"- {pijl}{naam}{mult} {naam_van_eaid.get(ander['ea_id'], ander['naam'])}")
-    return ("**Relaties:**\n" + "\n".join(sorted(set(regels)))) if regels else None
+        van_hier, naar_hier = r["van"]["ea_id"] == term_eaid, r["naar"]["ea_id"] == term_eaid
+        if not (van_hier or naar_hier):
+            continue
+        ander = r["naar"] if van_hier else r["van"]
+        ander_naam = naam_van_eaid.get(ander["ea_id"], ander["naam"])
+        if r["soort"] == "generalisatie":
+            (supertypen if van_hier else subtypen).add(ander_naam)
+            continue
+        naam = r["naam"] or "(zonder naam)"
+        # EA-richting: bron -> doel. De multipliciteit staat bij het doel-uiteinde.
+        bron, doel = (r["van"], r["naar"])
+        if r["om_type"] == "partOf":
+            # van = deel, naar = geheel; GGM-leesrichting is geheel -> deel
+            bron, doel = r["naar"], r["van"]
+        bron_naam = naam_van_eaid.get(bron["ea_id"], bron["naam"])
+        doel_naam = naam_van_eaid.get(doel["ea_id"], doel["naam"])
+        mult = f" ({doel['mult']})" if doel.get("mult") else ""
+        if bron["ea_id"] == term_eaid:
+            uit.add(f"- {naam}{mult} {doel_naam}")
+        if doel["ea_id"] == term_eaid:
+            naar.add(f"- {bron_naam} {naam}{mult} {dit}")
+    delen = []
+    if supertypen:
+        delen.append("**Supertype:** " + ", ".join(sorted(supertypen)))
+    if subtypen:
+        delen.append("**Subtypen:** " + ", ".join(sorted(subtypen, key=str.lower)))
+    if uit:
+        delen.append("**Relaties:**\n" + "\n".join(sorted(uit, key=str.lower)))
+    if naar:
+        delen.append("**Relaties vanuit andere objecttypen:**\n" + "\n".join(sorted(naar, key=str.lower)))
+    return "\n\n".join(delen) or None
 
 
 # ==============================================================================

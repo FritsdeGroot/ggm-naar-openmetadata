@@ -18,6 +18,7 @@ Het resultaat is een doorzoekbare, domeingestructureerde **data-glossary** met:
 - `sudo apt install python3-requests python3-yaml` (of via pip: `pip install requests pyyaml --break-system-packages`)
 - Self-hosted OpenMetadata Community Edition versie 2.x (getest op 2.0.2). Let op: versie 1.x wordt niet ondersteund — de relatedTerms API is gewijzigd tussen 1.x en 2.x.
 - Een bot/service-account met `Create`/`EditAll`/`ViewAll`-rechten op: Domain, Glossary, GlossaryTerm, Classification en Tag. Voor de eerste run ook `Create`/`EditAll` op Type, om de custom properties aan te maken (of doe de eerste run met een admin-token)
+- Back-ups van de OpenMetadata-database met een losse MySQL-client 8.3 of hoger, niet met de mysqldump uit de OpenMetadata-containers; zie [Back-up en restore](https://github.com/FritsdeGroot/ggm-naar-openmetadata/wiki/Back-up-en-restore)
 
 ---
 
@@ -25,7 +26,7 @@ Het resultaat is een doorzoekbare, domeingestructureerde **data-glossary** met:
 
 ```bash
 # 0. Repository ophalen
-git clone https://github.com/FritsdeGroot/ggm-naar-openmetadata-.git
+git clone https://github.com/FritsdeGroot/ggm-naar-openmetadata.git
 cd ggm-naar-openmetadata-
 
 # 1. Bronbestanden genereren uit de GGM-repo → opgeslagen in data/v2.5.1/

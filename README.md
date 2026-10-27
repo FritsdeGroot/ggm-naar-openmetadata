@@ -21,6 +21,8 @@ Het resultaat is een doorzoekbare, domeingestructureerde **data-glossary** met:
 
 ---
 
+Maak back-ups van de OpenMetadata-database met een losse MySQL-client 8.3 of hoger, niet met de mysqldump uit de OpenMetadata-containers. Zie [Back-up en restore](https://github.com/FritsdeGroot/ggm-naar-openmetadata/wiki/Back-up-en-restore).
+
 ## Snel aan de slag
 
 ```bash

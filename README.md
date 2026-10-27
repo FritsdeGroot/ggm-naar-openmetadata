@@ -25,7 +25,7 @@ Het resultaat is een doorzoekbare, domeingestructureerde **data-glossary** met:
 
 ```bash
 # 0. Repository ophalen
-git clone https://github.com/FritsdeGroot/ggm-naar-openmetadata-.git
+git clone https://github.com/FritsdeGroot/ggm-naar-openmetadata.git
 cd ggm-naar-openmetadata-
 
 # 1. Bronbestanden genereren uit de GGM-repo → opgeslagen in data/v2.5.1/

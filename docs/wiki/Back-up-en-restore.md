@@ -19,8 +19,13 @@ onbruikbaar. In onze test leverde 16 MB aan termen binnen een minuut meer dan 50
 OpenMetadata vraagt in de
 [documentatie](https://docs.open-metadata.org/latest/deployment/backup-restore-metadata)
 mysqldump 8.3 of hoger. Gebruik daarom een losse client, bijvoorbeeld de officiële
-image `mysql:8.4`. Zet in een vaste back-up altijd een exacte versie vast
+image `mysql:8.4` (getest met `mysql:8.4.11`). Zet in een vaste back-up altijd een exacte versie vast
 (`mysql:8.4.x`), zodat de back-up niet ongemerkt van client wisselt.
+
+Gemeld bij OpenMetadata: [#35194](https://github.com/open-metadata/OpenMetadata/issues/35194)
+(mysqldump 8.0.32 in de db-image). De mysqldump in de ingestion-image van 2.0.2 start
+niet (`libssl.so.1.1` ontbreekt), zie
+[#18909](https://github.com/open-metadata/OpenMetadata/issues/18909).
 
 ## Back-up maken
 

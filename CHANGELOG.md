@@ -7,6 +7,12 @@ en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
 
 ## [Unreleased]
 
+### Gewijzigd
+- `data/*/relaties.json` staat in `.gitignore`,
+  net als de andere gegenereerde bronbestanden.
+- De conceptpagina's in `docs/wiki/` zijn
+  verwijderd; de wiki van de repository is leidend.
+
 ## [1.2.0] - 2026-10-27
 
 ### Toegevoegd

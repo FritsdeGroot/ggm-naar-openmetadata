@@ -1,48 +1,4 @@
-
-### Toegevoegd
-- **Getypeerde relaties tussen objecttypen** (#1). Relaties worden geladen met
-  de systeemtypen van OpenMetadata: generalisatie als `broader`/`narrower`,
-  aggregatie en compositie als `partOf`/`hasPart`, associaties als `relatedTo`.
-  Er worden geen eigen relatietypen aangemaakt en de relatietype-instellingen
-  worden niet gewijzigd. GGM 2.5.1: 1.381 relaties, 1.344 lijnen in OpenMetadata.
-- `relaties.json` (extract_ggm.py): alle relaties uit de GGM-XMI op EAID, met
-  OpenMetadata-type en per uiteinde naam, rol en multipliciteit, plus de
-  relaties die niet geladen kunnen worden en de reden.
-- `om_ggm_relaties.py`: synchronisatie van de relaties als aparte stap na het
-  laden van alle termen.
-- Custom properties op glossaryTerm:
-  - `ggmRelaties` (tabel): Relatie | Objecttype | Multipliciteit, voor de
-    interface;
-  - `ggmRelatiesData` (JSON): alle GGM-gegevens per relatie, en de administratie
-    van de lijnen die de pipeline beheert.
-- Optie `--ggm-leidend`: lokale afwijkingen in relaties herstellen volgens het
-  GGM. Standaard worden ze alleen gemeld.
-- Runrapport: blok `relaties` met aantallen, omgezette en vervallen lijnen,
-  lokale afwijkingen en fouten.
-### Gewijzigd
-- `--met-relaties` gebruikt `relaties.json`. De pipeline beheert alleen haar
-  eigen lijnen: relaties die een gemeente zelf toevoegt of wijzigt, blijven
-  staan.
-- De beschrijving van een objecttype toont relaties in secties: Supertype,
-  Subtypen, Relaties en Relaties vanuit andere objecttypen, in de leesrichting
-  van het GGM. Bestaande beschrijvingen worden bijgewerkt met
-  `--forceer-omschrijving`.
-### Opgelost
-- De extractie las alleen associaties waarvan beide uiteinden als `ownedEnd`
-  in de associatie stonden (ca. 39% in GGM 2.5.1) en geen generalisaties.
-  Enterprise Architect zet navigeerbare uiteinden in de class.
-### Verouderd
-- `ggm_relaties_per_object.json` wordt nog gemaakt maar niet meer gebruikt als
-  `relaties.json` aanwezig is. Het verdwijnt in een volgende versie.
-### Upgraden vanaf 1.1.0
-1. Draai `extract_ggm.py` opnieuw, zodat `relaties.json` ontstaat.
-2. Draai de loader met `--met-relaties`. De eerste run zet bestaande
-   `relatedTo`-lijnen om waar het GGM een ander type geeft (65 in GGM 2.5.1),
-   legt de ontbrekende relaties en vult de properties. Dit kost ongeveer
-   2.100 extra API-aanroepen.
-3. Een herlading zonder wijzigingen schrijft daarna niets.
-Getest op OpenMetadata 2.0.2 met GGM 2.5.1.
- # Changelog
+# Changelog
 
 Alle noemenswaardige wijzigingen aan dit project worden in dit bestand vastgelegd.
 
@@ -51,6 +7,7 @@ en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-10-27
 
 ### Toegevoegd
 - **Getypeerde relaties tussen objecttypen** (#1). Relaties worden geladen met
@@ -84,9 +41,19 @@ en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
 - De extractie las alleen associaties waarvan beide uiteinden als `ownedEnd`
   in de associatie stonden (ca. 39% in GGM 2.5.1) en geen generalisaties.
   Enterprise Architect zet navigeerbare uiteinden in de class.
+- Het clone-commando in de README verwees naar een niet-bestaande repository
+  (`ggm-naar-openmetadata-.git`).
 ### Verouderd
 - `ggm_relaties_per_object.json` wordt nog gemaakt maar niet meer gebruikt als
   `relaties.json` aanwezig is. Het verdwijnt in een volgende versie.
+### Documentatie
+- Wikipagina's *Relaties tussen objecttypen* en *Back-up en restore*. Maak
+  back-ups met een losse MySQL-client 8.3 of hoger: de mysqldump in de
+  containers van OpenMetadata 2.0.2 is daarvoor ongeschikt (OpenMetadata
+  #35194 en #18909). De README verwijst ernaar onder Vereisten.
+- `docs/inventaris/relaties_inventaris_GGM_2.5.1.md`: inventarisatie van de
+  relaties in GGM 2.5.1, met bevindingen per domein als vragen voor het
+  GGM-team.
 ### Upgraden vanaf 1.1.0
 1. Draai `extract_ggm.py` opnieuw, zodat `relaties.json` ontstaat.
 2. Draai de loader met `--met-relaties`. De eerste run zet bestaande
@@ -254,6 +221,7 @@ OpenMetadata Community Edition.
   filteringsverschil is in `extract_ggm.py` (bijv. `DIAGRAM_PREFIX_PATTERN` of
   `clean_naam`) of een verschil in de gebruikte XMI-versie.
 
-[Unreleased]: https://github.com/FritsdeGroot/ggm-naar-openmetadata-/compare/v1.1.0...HEAD
-[1.1.0]: https://github.com/FritsdeGroot/ggm-naar-openmetadata-/compare/v1.0.0...v1.1.0
-[1.0.0]: https://github.com/FritsdeGroot/ggm-naar-openmetadata-/releases/tag/v1.0.0
+[Unreleased]: https://github.com/FritsdeGroot/ggm-naar-openmetadata/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/FritsdeGroot/ggm-naar-openmetadata/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/FritsdeGroot/ggm-naar-openmetadata/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/FritsdeGroot/ggm-naar-openmetadata/releases/tag/v1.0.0

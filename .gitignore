@@ -34,3 +34,4 @@ data/*/run_ggm_metadata_*.json
 data/*/migratie_eaid_*.json
 data/*/ggm_extractie_rapport.json
 data/*/ggm_modellen.json
+data/*/relaties.json

@@ -4,13 +4,7 @@ Alle noemenswaardige wijzigingen aan dit project worden in dit bestand vastgeleg
 
 Het formaat is gebaseerd op [Keep a Changelog](https://keepachangelog.com/nl/1.1.0/)
 en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
-### Gevolgen bij herladen
-- 314 attributen krijgen een toelichting uit het GGM. Hun `ggmInhoudHash`
-  wijzigt en het runrapport meldt ze als inhoudelijk gewijzigd. Dit is geen
-  wijziging in het GGM, maar het gevolg van het lezen van memo-tags.
-- `relaties.json`: 39 relaties met een toelichting (was 1, die onterecht
-  `<memo>` bevatte) en een nieuw veld `tags` met alle tagged values per relatie.
-  Niet zichtbaar in OpenMetadata.
+
 ## [Unreleased]
 
 ### Gewijzigd

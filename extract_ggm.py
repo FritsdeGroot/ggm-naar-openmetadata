@@ -52,7 +52,7 @@ from pathlib import Path
 
 from ggm_xmi_metadata import (
     verzamel_ea_metadata, splits_synoniemen, gemma_info,
-    objecttype_hash, attribuut_hash,
+    objecttype_hash, attribuut_hash, TagVerzameling, tagwaarde,
 )
 
 try:
@@ -749,7 +749,10 @@ def extraheer_relaties_eaid(root, objecttypen, rapport):
         if ea_type not in RELATIE_SOORTEN:
             continue
         bron, doel = eindpunt(c.find("source")), eindpunt(c.find("target"))
-        tags = {t.get("name"): t.get("value") for t in c.findall("tags/tag")}
+        tv = TagVerzameling()
+        for t in c.findall("tags/tag"):
+            tv.voeg_toe("c", t.get("name"), tagwaarde(t))
+        tags = tv.oplossen()[0].get("c", {})
         basis = {
             "ea_id": _attr_eindigend_op(c, "idref"),
             "ea_type": ea_type,
@@ -795,8 +798,9 @@ def extraheer_relaties_eaid(root, objecttypen, rapport):
             "om_type": om_type,
             "van": {k: van[k] for k in ("ea_id", "naam", "rol", "mult")},
             "naar": {k: naar[k] for k in ("ea_id", "naam", "rol", "mult")},
-            "toelichting": _tekst_of_none(tags.get("toelichting")),
-            "gemma_guid": _tekst_of_none(tags.get("GEMMA-guid")),
+            "toelichting": tags.get("toelichting"),
+            "gemma_guid": tags.get("gemma guid"),
+            "tags": tags,
         })
 
     # Statistiek; lijnen in OpenMetadata: één per (paar termen, type)

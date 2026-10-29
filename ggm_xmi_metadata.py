@@ -41,6 +41,22 @@ def canonieke_tagnaam(naam):
     n = naam.strip().lower().replace("-", " ").replace("_", " ")
     return " ".join(n.split()) or None
 
+PROFIELTEKSTEN = {  # omschrijving van de tag uit het MIM-profiel, geen inhoud
+    "Een inhoudelijke toelichting op de toepassing van het informatie-element.",
+}
+
+
+def tagwaarde(tag):
+    """Waarde van een EA-tag. Bij een memo-tag (waarde '<memo>') staat de
+    inhoud in 'notes'. Leeg, '-' en 'nan' tellen als geen waarde."""
+    waarde = tag.get("value")
+    if waarde == "<memo>":
+        waarde = tag.get("notes")
+    waarde = (waarde or "").strip()
+    if waarde.lower() in ("", "-", "nan") or waarde in PROFIELTEKSTEN:
+        return None
+    return waarde
+
 
 def _prioriteit(originele_naam):
     """Lagere waarde = hogere prioriteit. Koppelteken-spelling wint."""
@@ -143,7 +159,7 @@ def verzamel_ea_metadata(root):
         t = elem.find("tags")
         if t is not None:
             for tag in t.findall("tag"):
-                tags.voeg_toe(eid, tag.get("name"), tag.get("value"))
+                tags.voeg_toe(eid, tag.get("name"), tagwaarde(tag))
         elementen[eid] = info
 
         # Attributen van dit element
@@ -163,7 +179,7 @@ def verzamel_ea_metadata(root):
                 at = a.find("tags")
                 if at is not None:
                     for tag in at.findall("tag"):
-                        tags.voeg_toe(aid, tag.get("name"), tag.get("value"))
+                        tags.voeg_toe(aid, tag.get("name"), tagwaarde(tag))
                 attributen[aid] = ainfo
 
     # --- 2. Profieltoepassingen (base_Class, base_Property, ...) ---------------

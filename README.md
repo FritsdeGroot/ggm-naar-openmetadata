@@ -53,6 +53,7 @@ python3 ggm_objecttypen_naar_openmetadata.py --versie v2.5.1 --alle --met-attrib
 ggm-naar-openmetadata/
 │
 ├── extract_ggm.py                        # Downloadt GGM XMI → genereert JSON-bronbestanden
+├── extract_ggm_qea.py                    # Idem uit de EA-repository (.qea)
 ├── ggm_naar_openmetadata_domains.py      # Laadt domeinstructuur als OpenMetadata Domains
 ├── ggm_objecttypen_naar_openmetadata.py  # Hoofdscript: objecttypen + attributen + relaties
 ├── ggm_domeinen_naar_skos.py             # Genereert SKOS-domeinschema uit mkdocs.yml
@@ -61,10 +62,11 @@ ggm-naar-openmetadata/
 ├── om_ggm_metadata.py                    # Module: custom properties en herkomst in OpenMetadata
 │
 └── data/
-    └── v2.5.1/                           # Handmatig bijgehouden bestanden per GGM-versie
-        ├── ggm_definities.json           # Domeindefinities (afgeleid uit GGM README.md)
-        ├── ggm_pad_naar_domain.json      # XMI-packagepad → OpenMetadata Domain FQN
-        └── ggm_naam_disambiguatie.json   # 136 disambiguaties voor niet-unieke objecttypenamen
+    ├── v2.5.1/                           # Handmatig bijgehouden bestanden per GGM-versie
+    │   ├── ggm_definities.json           # Domeindefinities (afgeleid uit GGM README.md)
+    │   ├── ggm_pad_naar_domain.json      # XMI-packagepad → OpenMetadata Domain FQN
+    │   └── ggm_naam_disambiguatie.json   # 136 disambiguaties voor niet-unieke objecttypenamen
+    └── v3.0.0/                           # Idem voor GGM 3.0.0 (in voorbereiding bij het GGM-team)
 ```
 
 > **Gegenereerde bestanden** (`ggm_objecttypen.json`, `ggm_attributen.json`,
@@ -81,6 +83,7 @@ ggm-naar-openmetadata/
 | Bestand | Functie |
 |---|---|
 | `extract_ggm.py` | Downloadt de GGM XMI en genereert alle JSON-bronbestanden in `data/<versie>/` |
+| `extract_ggm_qea.py` | Idem, maar uit de EA-repository (`.qea`); de bron die het GGM-team zelf gebruikt (aanbevolen vanaf GGM 3.0.0) |
 | `ggm_naar_openmetadata_domains.py` | Laadt de domeinstructuur als OpenMetadata Domains |
 | `ggm_objecttypen_naar_openmetadata.py` | Hoofdscript: objecttypen, attributen en relaties laden |
 | `ggm_domeinen_naar_skos.py` | Genereert `ggm_domeinen_skos.jsonld` uit de GGM mkdocs.yml |
@@ -122,6 +125,30 @@ python3 extract_ggm.py --versie v2.5.1 --xmi /pad/naar/model.xml
 python3 extract_ggm.py --versie v2.5.1 --alleen-downloaden
 ```
 
+## extract_ggm_qea.py — GGM uit de `.qea`
+
+Het GGM-team leest zijn eigen pijplijn sinds oktober 2026 rechtstreeks uit
+`Gemeentelijk Gegevensmodel.qea` (een SQLite-database van Enterprise Architect);
+de XMI is daar alleen nog een download. `extract_ggm_qea.py` leest de `.qea` en
+schrijft dezelfde bestanden in `data/<versie>/` als `extract_ggm.py`, zodat de
+loaders ongewijzigd werken.
+
+```bash
+# Release-tag (downloadt v2.5.1/Gemeentelijk Gegevensmodel.qea en mkdocs.yml)
+python3 extract_ggm_qea.py --versie v2.5.1
+
+# Nog niet uitgebrachte versie op een branch
+python3 extract_ggm_qea.py --versie v3.0.0 --branch Voorbereidingen-Release-v3.0.0
+
+# Lokale bestanden
+python3 extract_ggm_qea.py --versie v3.0.0 --qea "Gemeentelijk Gegevensmodel.qea" --mkdocs mkdocs.yml
+```
+
+Voor GGM 2.5.1 geeft de `.qea` dezelfde objecttypen en relaties als de XMI. De
+verschillen (geen rolnamen als attribuut, geen `#NOTES#`-resten in toelichtingen,
+types en waardelijsten die de XMI miste) staan in de CHANGELOG. Wisselen van bron
+geeft eenmalig inhoudelijke wijzigingen in het runrapport.
+
 ---
 
 ## ggm_objecttypen_naar_openmetadata.py — alle opties
@@ -134,7 +161,9 @@ python3 extract_ggm.py --versie v2.5.1 --alleen-downloaden
 | `--alle` | Laad alle domeinen |
 | `--met-attributen` | Laad attributen als child glossary terms |
 | `--met-relaties` | Voeg relaties toe aan beschrijving + relatedTerms |
-| `--forceer-omschrijving` | Werk beschrijving bij bij bestaande termen als deze is gewijzigd |
+| `--omschrijvingen <stand>` | Omschrijving van bestaande termen: `ggm-volgen` (standaard), `behouden` of `overschrijven` (zie hieronder) |
+| `--forceer-omschrijving` | Zelfde als `--omschrijvingen overschrijven` |
+| `--pipeline-accounts <a,b>` | Accounts waarmee de pipeline eerder heeft geladen (alleen voor de eerste lading met v1.3.0) |
 | `--data` | Pad naar `ggm_objecttypen.json` (overschrijft `--versie`) |
 | `--mapping` | Pad naar `ggm_pad_naar_domain.json` (overschrijft `--versie`) |
 | `--namen` | Pad naar `ggm_naam_disambiguatie.json` (overschrijft `--versie`) |
@@ -158,7 +187,7 @@ Alle scripts zijn **idempotent**: opnieuw draaien is veilig.
 
 ```bash
 # Stap 1: genereer bronbestanden voor nieuwe versie (in data/v2.6.0/)
-python3 extract_ggm.py --versie v2.6.0
+python3 extract_ggm_qea.py --versie v2.6.0     # of: python3 extract_ggm.py --versie v2.6.0
 
 # Stap 2: kopieer handmatige bestanden als startpunt en pas aan waar nodig
 cp data/v2.5.1/ggm_definities.json        data/v2.6.0/
@@ -171,8 +200,43 @@ cp data/v2.5.1/ggm_naam_disambiguatie.json data/v2.6.0/
 # Stap 3: laad alles opnieuw
 python3 ggm_naar_openmetadata_domains.py --versie v2.6.0
 python3 ggm_objecttypen_naar_openmetadata.py --versie v2.6.0 \
-  --alle --met-attributen --met-relaties --forceer-omschrijving
+  --alle --met-attributen --met-relaties
+# → runrapport: omschrijving_lokaal_ggm_gewijzigd beoordelen (zie Omschrijvingen)
 ```
+
+Tot en met v1.2.0 hoorde bij stap 3 `--forceer-omschrijving`; zonder die vlag
+bleven de omschrijvingen van bestaande termen op de vorige versie staan. Sinds
+v1.3.0 volgt de loader het GGM standaard, met uitzondering van lokaal aangepaste
+omschrijvingen.
+
+### Omschrijvingen
+
+Gemeenten passen omschrijvingen aan. De loader overschrijft die niet zomaar:
+
+| Stand | Niet lokaal aangepast | Lokaal aangepast |
+|---|---|---|
+| `behouden` | blijft staan | blijft staan |
+| `ggm-volgen` (standaard) | wordt bijgewerkt naar het GGM | blijft staan; is het GGM gewijzigd, dan staat de term in het runrapport |
+| `overschrijven` | wordt bijgewerkt | wordt overschreven (en staat in het runrapport) |
+
+*Lokaal aangepast* betekent: de huidige omschrijving wijkt af van
+`ggmOmschrijvingHash`, de vingerafdruk van de GGM-omschrijving bij de vorige
+lading. In het runrapport staat onder `omschrijving_lokaal_ggm_gewijzigd` per term
+de EAID, het pakket, de lokale tekst, de vorige en de nieuwe GGM-tekst, zodat de
+gemeente kan kiezen of zij de nieuwe tekst overneemt. Dezelfde wijziging wordt
+één keer gemeld. Lokaal aangepaste omschrijvingen waarvan het GGM niet is
+gewijzigd, staan onder `omschrijving_lokaal_behouden`.
+
+**Eerste lading met v1.3.0.** In een catalogus die met v1.2.0 of eerder is
+geladen, ontbreekt `ggmOmschrijvingHash` nog. Voor een omschrijving die afwijkt
+van het GGM vraagt de loader dan eenmalig de versiegeschiedenis op: is de
+omschrijving het laatst gezet door een pipeline-account, dan telt hij als GGM;
+door een ander account, dan als lokale aanpassing. Pipeline-accounts zijn het
+account van de sessie en de accounts in `--pipeline-accounts`. Heeft de pipeline
+eerder onder een ander account geladen (bijvoorbeeld `admin`), geef dat dan op;
+anders worden alle afwijkende omschrijvingen als lokaal gezien. De loader toont
+bij de start welke accounts hij gebruikt. Daarnaast zet de eerste lading
+`ggmOmschrijvingHash` op elke term (eenmalig één extra schrijfactie per term).
 
 ---
 
@@ -190,6 +254,7 @@ het entiteittype `glossaryTerm`:
 | `ggmToelichting` | Toelichting uit het GGM (markdown) |
 | `ggmAuteur` | Auteur volgens EA (informatief) |
 | `gemmaType` | Type van het gekoppelde GEMMA-object |
+| `ggmOmschrijvingHash` | Vingerafdruk van de GGM-omschrijving bij de laatste lading; herkent lokale aanpassingen (sinds v1.3.0) |
 
 De link naar het GEMMA-bedrijfsobject staat in het standaardveld **References**
 (naam begint met `GEMMA: `); GGM-synoniemen worden toegevoegd aan **Synonyms**.
@@ -205,10 +270,23 @@ zo behouden.
 inhoudelijke wijzigingen. `ggmInhoudHash` doet dat wel.
 
 **Runrapport.** Elke laadrun schrijft `data/<versie>/run_ggm_metadata_<tijd>.json`
-met hernoemingen via EAID, inhoudelijk gewijzigde elementen (het signaal om
-classificaties opnieuw te beoordelen), naamconflicten, verplaatste attributen en
-(bij `--alle`) *verweesde* termen: termen met een `ggmEaId` die in de nieuwe
-release niet meer voorkomen. Die worden nooit automatisch verwijderd.
+met hernoemingen via EAID, herstelde EAID's, inhoudelijk gewijzigde elementen
+(het signaal om classificaties opnieuw te beoordelen), naamconflicten,
+vrijgemaakte namen, verplaatste attributen, fouten en overgeslagen attributen,
+wat er met omschrijvingen is gebeurd (zie Omschrijvingen),
+en *verweesde* termen: termen met een `ggmEaId` die niet in de bronbestanden van
+deze lading staan. Die worden nooit automatisch verwijderd. Wat wel in de bron
+staat maar door een fout niet is verwerkt, staat apart onder `niet_verwerkt`.
+
+**Hernoemen naar een bezette naam.** Gebruikt een verweesde term nog de nieuwe
+naam van een element, dan krijgt die term de toevoeging ` (vervallen)` (bij een
+objecttype ook zijn attributen) en wordt het element daarna hernoemd. Staat de
+andere term nog in het GGM, dan meldt het runrapport een fout om handmatig te
+beoordelen.
+
+**Herstelde EAID's.** In GGM 2.5.1 was de GUID van 58 IMBOR-objecttypen één teken
+te kort; in 3.0.0 is er een `0` achter gezet. De loader behandelt beide als
+hetzelfde element en zet `ggmEaId` op de nieuwe waarde.
 
 **Rechten.** Het aanmaken van custom properties vereist Create/EditAll op het
 resource `type` voor het bot-account (of een admin-token bij de eerste run).

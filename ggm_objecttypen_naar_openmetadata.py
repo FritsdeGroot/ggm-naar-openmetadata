@@ -36,7 +36,8 @@ import requests
 from voortgang import Voortgang, instrumenteer_sessie
 from om_ggm_metadata import (
     ensure_custom_properties, haal_alle_termen, TermIndex,
-    hernoem_term, werk_ggm_metadata_bij, TERM_FIELDS,
+    OmschrijvingBeleid, OMSCHRIJVING_STANDEN, verwerk_omschrijving, omschrijving_hash,
+    hernoem_term, werk_ggm_metadata_bij, TERM_FIELDS, afgekapte_eaid,
 )
 from om_ggm_relaties import (
     ensure_relatie_properties, synchroniseer_relaties, relaties_tekst,
@@ -323,6 +324,23 @@ def clean_attribute_name(name):
     return cleaned
 
 
+def omschrijving_bestaande_term(session, term, description, beleid, rapport, own_fqn, ggm_item, pakket=None):
+    """Omschrijving van een bestaande term volgens de gekozen stand (zie
+    OmschrijvingBeleid). Zonder GGM-metadata (geen runrapport, geen
+    ggmOmschrijvingHash) alleen 'overschrijven' of niets, zoals t/m v1.2.0.
+    Retourneert (statussuffix, ggm_item met de te bewaren omschrijving-hash)."""
+    if beleid is None:
+        return "", ggm_item
+    if rapport is None or not ggm_item:
+        if beleid.modus == "overschrijven":
+            return update_description_if_changed(session, term, description), ggm_item
+        return "", ggm_item
+    suffix, h = verwerk_omschrijving(session, term, description, beleid, rapport, own_fqn, ggm_item, pakket)
+    if h:
+        ggm_item = dict(ggm_item, omschrijving_hash=h)
+    return suffix, ggm_item
+
+
 def update_description_if_changed(session, term, new_description):
     """Patch /description als deze afwijkt van de huidige waarde.
     Retourneert een statussuffix (leeg, ' + omschrijving bijgewerkt', of foutmelding)."""
@@ -364,19 +382,34 @@ def zoek_bestaande_term(session, index, ggm_item, parent_naam, gewenste_naam, ow
 
     if hoe == "conflict":
         bestaand = index.op_naam.get((parent_naam, gewenste_naam))
+        bestaand_eaid = (bestaand.get("extension") or {}).get("ggmEaId")
         melding = {
             "fqn": own_fqn, "ea_id_ggm": ea_id,
-            "ea_id_in_openmetadata": (bestaand.get("extension") or {}).get("ggmEaId"),
+            "ea_id_in_openmetadata": bestaand_eaid,
+            "bestaande_term_in_ggm": index.in_bron(bestaand_eaid),
         }
         if rapport is not None:
             rapport["eaid_conflicten"].append(melding)
+        toelichting = ("die term staat nog in het GGM" if melding["bestaande_term_in_ggm"]
+                       else "die term is verweesd: zijn EAID staat niet meer in het GGM")
         return None, (f"FOUT: naam al in gebruik door ander GGM-element "
-                      f"({melding['ea_id_in_openmetadata']}); handmatig beoordelen")
+                      f"({bestaand_eaid}; {toelichting}); handmatig beoordelen")
 
     if term is None:
         return None, ""
 
-    if hoe == "eaid" and verwachte_parent_id:
+    suffix = ""
+    if hoe == "eaid_hersteld":
+        # GGM 3.0.0: afgekapte GUID aangevuld met '0' (zie om_ggm_metadata.afgekapte_eaid).
+        # ggmEaId wordt hieronder via pas_ggm_metadata_toe naar de nieuwe waarde gezet.
+        oude_eaid = (term.get("extension") or {}).get("ggmEaId")
+        if rapport is not None:
+            rapport["eaid_hersteld"].append({"ea_id": ea_id, "was": oude_eaid,
+                                             "fqn": term.get("fullyQualifiedName")})
+        suffix = f" + EAID hersteld (was {oude_eaid})"
+    via_eaid = hoe in ("eaid", "eaid_hersteld")
+
+    if via_eaid and verwachte_parent_id:
         huidige_parent = (term.get("parent") or {}).get("id")
         if huidige_parent and huidige_parent != verwachte_parent_id:
             if rapport is not None:
@@ -385,22 +418,89 @@ def zoek_bestaande_term(session, index, ggm_item, parent_naam, gewenste_naam, ow
             return None, ("FOUT: attribuut is in het GGM naar een ander objecttype verplaatst; "
                           "handmatig beoordelen (zie runrapport)")
 
-    suffix = ""
-    if hoe == "eaid" and term["name"] != gewenste_naam:
+    if via_eaid and term["name"] != gewenste_naam:
         oude_naam = term["name"]
+        bezet = index.op_termnaam.get(gewenste_naam)
+        if bezet is not None and bezet["id"] != term["id"]:
+            fout = maak_naam_vrij(session, index, bezet, rapport)
+            if fout:
+                if rapport is not None:
+                    rapport["hernoemen_mislukt"].append({"ea_id": ea_id, "van": oude_naam, "naar": gewenste_naam,
+                                                         "reden": fout})
+                return None, f"FOUT bij hernoemen (EAID) '{oude_naam}' -> '{gewenste_naam}': {fout}"
         index.verwijder(term)
         try:
             term = hernoem_term(session, term, gewenste_naam)
         except RuntimeError as e:
             index.voeg_toe(term)
+            if rapport is not None:
+                rapport["hernoemen_mislukt"].append({"ea_id": ea_id, "van": oude_naam, "naar": gewenste_naam,
+                                                     "reden": str(e)[:300]})
             return None, f"FOUT bij hernoemen (EAID) '{oude_naam}' -> '{gewenste_naam}': {e}"
         index.voeg_toe(term)
         if rapport is not None:
             rapport["hernoemd_via_eaid"].append({"ea_id": ea_id, "van": oude_naam, "naar": gewenste_naam})
-        suffix = f" + hernoemd via EAID (was '{oude_naam}')"
+        suffix += f" + hernoemd via EAID (was '{oude_naam}')"
     elif hoe == "naam" and ea_id and not (term.get("extension") or {}).get("ggmEaId"):
         suffix = " + EAID gekoppeld"
     return term, suffix
+
+
+VERVALLEN = " (vervallen)"
+
+
+def maak_naam_vrij(session, index, bezet, rapport):
+    """Issue #18: een GGM-element wordt via zijn EAID hernoemd naar een naam die
+    nog wordt gebruikt door een andere term. Is die andere term verweesd (zijn
+    ggmEaId staat niet meer in het GGM), dan krijgt hij de toevoeging
+    ' (vervallen)' en is de naam vrij. Bij een objecttype gaan de attributen mee
+    ('<naam> x' wordt '<naam> (vervallen) x'), zodat de naamgeving
+    '<Objecttype> <attribuut>' blijft kloppen. De term wordt niet verwijderd: er
+    kunnen classificaties en eigen aanpassingen aan hangen.
+    Retourneert None als de naam vrij is, anders de reden waarom niet."""
+    eaid = (bezet.get("extension") or {}).get("ggmEaId")
+    if not eaid:
+        return f"naam in gebruik door '{bezet.get('fullyQualifiedName')}' zonder ggmEaId; handmatig beoordelen"
+    if index.in_bron(eaid):
+        return (f"naam in gebruik door '{bezet.get('fullyQualifiedName')}' ({eaid}), dat nog in het GGM staat; "
+                f"handmatig beoordelen")
+
+    oude = bezet["name"]
+    nieuwe, i = oude + VERVALLEN, 2
+    while nieuwe in index.op_termnaam:
+        nieuwe, i = f"{oude} (vervallen {i})", i + 1
+
+    kinderen = []
+    if not bezet.get("parent"):
+        kinderen = [t for (p, n), t in list(index.op_naam.items()) if p == oude and n.startswith(oude + " ")]
+
+    index.verwijder(bezet)
+    try:
+        nieuw = hernoem_term(session, bezet, nieuwe)
+    except RuntimeError as e:
+        index.voeg_toe(bezet)
+        return f"vrijmaken van '{oude}' mislukt: {e}"
+    index.voeg_toe(nieuw)
+    vrijgemaakt = [{"ea_id": eaid, "van": oude, "naar": nieuwe}]
+
+    for kind in kinderen:
+        kind_nieuw = nieuwe + kind["name"][len(oude):]
+        index.verwijder(kind)
+        try:
+            k = hernoem_term(session, kind, kind_nieuw)
+        except RuntimeError as e:
+            index.voeg_toe(kind)
+            vrijgemaakt.append({"ea_id": (kind.get("extension") or {}).get("ggmEaId"), "van": kind["name"],
+                                "naar": kind_nieuw, "fout": str(e)[:300]})
+            continue
+        k["parent"] = dict(k.get("parent") or {}, name=nieuwe)
+        index.voeg_toe(k)
+        vrijgemaakt.append({"ea_id": (kind.get("extension") or {}).get("ggmEaId"), "van": kind["name"],
+                            "naar": kind_nieuw})
+
+    if rapport is not None:
+        rapport["naam_vrijgemaakt"].extend(vrijgemaakt)
+    return None
 
 
 def pas_ggm_metadata_toe(session, term, ggm_item, index, release, rapport, own_fqn, status):
@@ -418,8 +518,8 @@ def pas_ggm_metadata_toe(session, term, ggm_item, index, release, rapport, own_f
     return status + suffix, term
 
 
-def get_or_create_attribute_term(session, glossary_fqn, parent_fqn, parent_display_name, attr_name, description, related_term_fqn=None, forceer_omschrijving=False,
-                                 ggm_item=None, index=None, release=None, rapport=None, parent_id=None):
+def get_or_create_attribute_term(session, glossary_fqn, parent_fqn, parent_display_name, attr_name, description, related_term_fqn=None, beleid=None,
+                                 ggm_item=None, index=None, release=None, rapport=None, parent_id=None, pakket=None):
     """Maak (of vind) een attribuut als child glossary term onder een objecttype-term.
 
     De OpenMetadata-naam-validatie voor GlossaryTerm.name is glossary-breed (niet per FQN),
@@ -440,8 +540,9 @@ def get_or_create_attribute_term(session, glossary_fqn, parent_fqn, parent_displ
         return own_fqn, status
     if term is not None:
         status = "bestaat al" + (status or "")
-        if forceer_omschrijving:
-            status += update_description_if_changed(session, term, description)
+        suffix, ggm_item = omschrijving_bestaande_term(session, term, description, beleid, rapport, own_fqn,
+                                                       ggm_item, pakket)
+        status += suffix
     else:
         payload = {
             "name": combined_name,
@@ -456,6 +557,8 @@ def get_or_create_attribute_term(session, glossary_fqn, parent_fqn, parent_displ
             return own_fqn, f"FOUT bij aanmaken {resp.status_code}: {resp.text}"
         term = resp.json()
         status = "aangemaakt"
+        if ggm_item:
+            ggm_item = dict(ggm_item, omschrijving_hash=omschrijving_hash(term.get("description")))
 
     status, term = pas_ggm_metadata_toe(session, term, ggm_item, index, release, rapport, own_fqn, status)
 
@@ -506,7 +609,7 @@ def domain_exists(session, domain_fqn):
     return None
 
 
-def get_or_create_term(session, glossary_fqn, name, description, domain=None, tag_fqn=None, forceer_omschrijving=False, related_term_fqns=None,
+def get_or_create_term(session, glossary_fqn, name, description, domain=None, tag_fqn=None, beleid=None, related_term_fqns=None,
                        ggm_item=None, index=None, release=None, rapport=None):
     own_fqn = f"{glossary_fqn}.{name}"
 
@@ -528,12 +631,15 @@ def get_or_create_term(session, glossary_fqn, name, description, domain=None, ta
             return own_fqn, f"FOUT bij aanmaken {resp.status_code}: {resp.text}", None
         term = resp.json()
         already_existed = False
+        if ggm_item:
+            ggm_item = dict(ggm_item, omschrijving_hash=omschrijving_hash(term.get("description")))
 
     status = "bestaat al" if already_existed else "aangemaakt"
     status += zoekstatus or ""
 
-    if already_existed and forceer_omschrijving:
-        status += update_description_if_changed(session, term, description)
+    if already_existed:
+        suffix, ggm_item = omschrijving_bestaande_term(session, term, description, beleid, rapport, own_fqn, ggm_item)
+        status += suffix
 
     status, term = pas_ggm_metadata_toe(session, term, ggm_item, index, release, rapport, own_fqn, status)
 
@@ -720,30 +826,45 @@ def delete_term(session, terms_by_name, name):
 
 def schrijf_runrapport(rapport, index, versie, alle_domeinen):
     """Schrijf een runrapport met hernoemingen, inhoudelijke wijzigingen,
-    conflicten en (bij --alle) verweesde termen: termen met een ggmEaId die in
-    deze GGM-release niet meer voorkomen. Die worden NIET automatisch
-    verwijderd; er kunnen classificaties en eigen aanpassingen aan hangen."""
+    conflicten, fouten en verweesde termen.
+
+    verweesd:     termen met een ggmEaId die niet (meer) in de bronbestanden van
+                  deze lading staan. Die worden NIET automatisch verwijderd; er
+                  kunnen classificaties en eigen aanpassingen aan hangen.
+    niet_verwerkt: EAID's die wel in de bron staan en in deze lading verwerkt
+                  hadden moeten worden, maar door een fout zijn overgeslagen
+                  (tot en met v1.2.0 telden die als verweesd, issue #18)."""
     gezien = rapport.pop("_geziene_eaids")
-    if alle_domeinen:
-        rapport["verweesd"] = sorted(
-            [{"ea_id": eaid, "fqn": t.get("fullyQualifiedName")}
-             for eaid, t in index.op_eaid.items() if eaid not in gezien],
-            key=lambda x: x["fqn"] or "",
-        )
-    else:
-        rapport["verweesd"] = "alleen bepaald bij --alle"
+    verwacht = rapport.pop("_verwachte_eaids", set())
+    rapport["verweesd"] = sorted(
+        [{"ea_id": eaid, "fqn": t.get("fullyQualifiedName")}
+         for eaid, t in index.op_eaid.items() if not index.in_bron(eaid)],
+        key=lambda x: x["fqn"] or "",
+    )
+    rapport["niet_verwerkt"] = sorted(verwacht - gezien)
     rapport["afgerond"] = datetime.now().isoformat(timespec="seconds")
     map_ = os.path.join("data", versie) if versie else "."
     os.makedirs(map_, exist_ok=True)
     pad = os.path.join(map_, f"run_ggm_metadata_{datetime.now():%Y%m%d_%H%M%S}.json")
     with open(pad, "w", encoding="utf-8") as f:
         json.dump(rapport, f, ensure_ascii=False, indent=2)
-    n_verweesd = len(rapport["verweesd"]) if isinstance(rapport["verweesd"], list) else "n.v.t."
+    n_overgeslagen = sum(x["aantal"] for x in rapport["attributen_overgeslagen"])
     print(f"Runrapport: {pad}")
     print(f"  {len(rapport['hernoemd_via_eaid'])} hernoemd via EAID, "
+          f"{len(rapport['eaid_hersteld'])} EAID hersteld, "
           f"{len(rapport['inhoud_gewijzigd'])} inhoudelijk gewijzigd, "
+          f"{len(rapport['naam_vrijgemaakt'])} naam vrijgemaakt, "
           f"{len(rapport['eaid_conflicten'])} conflicten, "
-          f"{len(rapport['verplaatst'])} verplaatst, {n_verweesd} verweesd")
+          f"{len(rapport['verplaatst'])} verplaatst, {len(rapport['verweesd'])} verweesd")
+    print(f"  Omschrijvingen ({rapport['omschrijvingen']}): {len(rapport['omschrijving_bijgewerkt'])} bijgewerkt, "
+          f"{len(rapport['omschrijving_lokaal_ggm_gewijzigd'])} lokaal aangepast en GGM gewijzigd (te beoordelen), "
+          f"{len(rapport['omschrijving_lokaal_behouden'])} lokaal aangepast behouden, "
+          f"{len(rapport['omschrijving_lokaal_overschreven'])} lokaal aangepast overschreven"
+          f"{', ' + str(rapport['omschrijving_historie_opgevraagd']) + ' keer versiegeschiedenis opgevraagd' if rapport.get('omschrijving_historie_opgevraagd') else ''}")
+    print(f"  {len(rapport['fouten'])} fouten, {n_overgeslagen} attributen overgeslagen, "
+          f"{len(rapport['niet_verwerkt'])} niet verwerkt")
+    if rapport["fouten"]:
+        print("  LET OP: er waren fouten; zie 'fouten' en 'niet_verwerkt' in het runrapport.")
 
 
 def resolve_data_pad(versie, bestandsnaam, override=None):
@@ -798,7 +919,16 @@ Voorbeelden:
                              "broader) met de custom properties ggmRelaties en ggmRelatiesData")
     parser.add_argument("--ggm-leidend", action="store_true",
                         help="Herstel lokale afwijkingen in de relaties volgens het GGM (standaard: alleen melden)")
-    parser.add_argument("--forceer-omschrijving", action="store_true", help="Werk bij reeds bestaande termen de omschrijving bij als deze afwijkt van de berekende waarde (objecttypen en attributen)")
+    parser.add_argument("--omschrijvingen", choices=OMSCHRIJVING_STANDEN, default="ggm-volgen",
+                        help="Omschrijving van bestaande termen: 'ggm-volgen' (standaard) werkt bij naar het GGM, "
+                             "behalve lokaal aangepaste omschrijvingen; die blijven staan en komen in het runrapport "
+                             "als het GGM ze heeft gewijzigd. 'behouden' werkt niets bij; 'overschrijven' alles")
+    parser.add_argument("--forceer-omschrijving", action="store_true",
+                        help="Zelfde als --omschrijvingen overschrijven (t/m v1.2.0 de enige manier om bij te werken)")
+    parser.add_argument("--pipeline-accounts", default="",
+                        help="Kommagescheiden accounts waarmee de pipeline eerder heeft geladen, naast het account "
+                             "van deze sessie (bijv. admin). Alleen nodig voor de eerste lading met v1.3.0: een "
+                             "omschrijving die door een ander account is gezet, telt als lokale aanpassing")
     parser.add_argument("--domein", help="Naam van het te laden hoofddomein (exact zoals in ggm_objecttypen.json)")
     parser.add_argument("--alle", action="store_true", help="Laad alle hoofddomeinen")
     parser.add_argument("--list", action="store_true", help="Toon beschikbare hoofddomeinen en stop")
@@ -905,8 +1035,18 @@ Voorbeelden:
         elif result and result.startswith("FOUT"):
             print(f"  FOUT bij hernoemen '{old_name}' -> '{new_name}': {result}")
 
+    eaid_per_sleutel = {(o["naam"], tuple(o["pad"])): o.get("ea_id") for o in objecttypen}
     for (orig_name, pad), new_name in disambiguation_map.items():
         if orig_name == new_name:
+            continue
+        if (orig_name, pad) not in eaid_per_sleutel:
+            continue  # regel voor een objecttype dat niet (meer) in deze release staat
+        # Alleen hernoemen als de term bij dít GGM-element hoort. Draagt hij de
+        # EAID van een ander element (bijv. 'Team' als er een tweede Team bijkomt),
+        # dan regelt de EAID-match het hernoemen.
+        ea_id = eaid_per_sleutel[(orig_name, pad)]
+        term_eaid = ((terms_by_name.get(orig_name) or {}).get("extension") or {}).get("ggmEaId")
+        if ea_id and term_eaid and term_eaid not in (ea_id, afgekapte_eaid(ea_id)):
             continue
         result = rename_top_level_term(session, glossary_id, terms_by_name, orig_name, new_name)
         if result == "hernoemd":
@@ -940,6 +1080,8 @@ Voorbeelden:
     # GGM-herkomstmetadata (v1.1.0): custom properties + EAID-index
     index = None
     release = args.release or v
+    beleid = OmschrijvingBeleid("overschrijven" if args.forceer_omschrijving else args.omschrijvingen,
+                                args.pipeline_accounts.split(","))
     rapport = None
     heeft_eaid = any(o.get("ea_id") for o in objecttypen)
     if args.zonder_ggm_metadata:
@@ -953,19 +1095,36 @@ Voorbeelden:
         voortgang.fase("Custom properties en EAID-index")
         nieuw = ensure_custom_properties(session)
         print(f"Custom properties op glossaryTerm: {', '.join(nieuw) + ' aangemaakt' if nieuw else 'aanwezig'}.")
+        account = beleid.voeg_sessie_account_toe(session)
+        print(f"Omschrijvingen: {beleid.modus}. Pipeline-accounts: {', '.join(sorted(beleid.accounts)) or '-'}"
+              f"{'' if account else ' (account van deze sessie niet op te halen)'}.")
         if n_renamed or n_deleted:
             print("  Correctie-pass heeft termen gewijzigd; termen opnieuw ophalen voor de index.")
             alle_termen = haal_alle_termen(session, glossary_id)
-        index = TermIndex(alle_termen)
+        # Alle EAID's in de bron (ook attributen als die niet worden geladen),
+        # om verweesde termen te herkennen en namen te mogen vrijmaken (#18).
+        bron_eaids = {o["ea_id"] for o in objecttypen if o.get("ea_id")}
+        attrs_bron = attributen_map or (load_attributen(pad_attributen) if os.path.exists(pad_attributen) else {})
+        bron_eaids |= {a["ea_id"] for lijst in attrs_bron.values() for a in lijst if a.get("ea_id")}
+        index = TermIndex(alle_termen, bron_eaids=bron_eaids)
         print(f"Index: {len(alle_termen)} bestaande termen, {len(index.op_eaid)} met ggmEaId.")
         if index.dubbele_eaid:
             print(f"  WAARSCHUWING: {len(index.dubbele_eaid)} EAID's komen op meer dan één term voor (zie runrapport).")
         print()
+        verwacht = {o["ea_id"] for o in objecttypen if o.get("ea_id") and o["domein"] in te_laden}
+        if args.met_attributen:
+            verwacht |= {a["ea_id"] for o in objecttypen if o["domein"] in te_laden
+                         for a in attributen_map.get((o["naam"], tuple(o["pad"])), []) if a.get("ea_id")}
         rapport = {
             "release": release,
             "gestart": datetime.now().isoformat(timespec="seconds"),
-            "hernoemd_via_eaid": [], "inhoud_gewijzigd": [], "eaid_conflicten": [],
-            "verplaatst": [], "_geziene_eaids": set(),
+            "hernoemd_via_eaid": [], "eaid_hersteld": [], "inhoud_gewijzigd": [], "eaid_conflicten": [],
+            "hernoemen_mislukt": [], "naam_vrijgemaakt": [], "verplaatst": [],
+            "fouten": [], "attributen_overgeslagen": [],
+            "omschrijvingen": beleid.modus,
+            "omschrijving_bijgewerkt": [], "omschrijving_lokaal_ggm_gewijzigd": [],
+            "omschrijving_lokaal_behouden": [], "omschrijving_lokaal_overschreven": [],
+            "_geziene_eaids": set(), "_verwachte_eaids": verwacht,
             "dubbele_eaid_in_openmetadata": [list(x) for x in index.dubbele_eaid],
         }
 
@@ -1011,29 +1170,43 @@ Voorbeelden:
 
             fqn, status, term_id = get_or_create_term(
                 session, glossary_fqn, term_name, description, domain, tag_fqn,
-                args.forceer_omschrijving, related_term_fqns,
+                beleid, related_term_fqns,
                 ggm_item=obj, index=index, release=release, rapport=rapport,
             )
             print(f"  {voortgang.prefix()}[{status}] {fqn}  (domain: {domain_fqn})")
+            attrs = attributen_map.get((obj["naam"], tuple(obj["pad"])), []) if args.met_attributen else []
             if status.startswith("FOUT"):
+                # Niet stil overslaan (issue #18): fout en overgeslagen attributen in het runrapport
+                if rapport is not None:
+                    rapport["fouten"].append({"fqn": fqn, "ea_id": obj.get("ea_id"), "fout": status[:500]})
+                    if attrs:
+                        rapport["attributen_overgeslagen"].append(
+                            {"objecttype": fqn, "ea_id": obj.get("ea_id"), "aantal": len(attrs)})
+                if attrs:
+                    print(f"    -> {len(attrs)} attributen overgeslagen (objecttype niet verwerkt)")
                 continue
+            if "FOUT" in status and rapport is not None:
+                rapport["fouten"].append({"fqn": fqn, "ea_id": obj.get("ea_id"), "fout": status[:500]})
 
             if args.met_attributen:
-                attrs = attributen_map.get((obj["naam"], tuple(obj["pad"])), [])
                 n_ok = 0
                 n_err = 0
                 for attr in attrs:
                     attr_desc = build_attribute_description(attr)
                     related_fqn = resolve_related_term_fqn(glossary_fqn, attr, disambiguation_map)
                     attr_fqn, attr_status = get_or_create_attribute_term(
-                        session, glossary_fqn, fqn, term_name, attr["naam"], attr_desc, related_fqn, args.forceer_omschrijving,
+                        session, glossary_fqn, fqn, term_name, attr["naam"], attr_desc, related_fqn, beleid,
                         ggm_item=attr, index=index, release=release, rapport=rapport, parent_id=term_id,
+                        pakket=obj["pad"],
                     )
                     if "hernoemd via EAID" in attr_status or "INHOUD GEWIJZIGD" in attr_status:
                         print(f"    [{attr_status}] {attr_fqn}")
-                    if attr_status.startswith("FOUT"):
+                    if "FOUT" in attr_status:
                         n_err += 1
                         print(f"    [{attr_status}] {attr_fqn}")
+                        if rapport is not None:
+                            rapport["fouten"].append({"fqn": attr_fqn, "ea_id": attr.get("ea_id"),
+                                                      "fout": attr_status[:500]})
                     else:
                         n_ok += 1
                 if attrs:
@@ -1059,6 +1232,7 @@ Voorbeelden:
 
     if rapport is not None:
         voortgang.fase("Runrapport")
+        rapport["omschrijving_historie_opgevraagd"] = beleid.historie_opgevraagd
         schrijf_runrapport(rapport, index, v, alle_domeinen=bool(args.alle))
 
     voortgang.samenvatting()

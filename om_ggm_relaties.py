@@ -23,7 +23,7 @@ zodat beide uiteinden van een relatie altijd aanwezig zijn.
 import json
 from collections import defaultdict
 
-from om_ggm_metadata import haal_alle_termen
+from om_ggm_metadata import haal_alle_termen, aangevulde_eaid
 
 PROP_TABEL = "ggmRelaties"
 PROP_DATA = "ggmRelatiesData"
@@ -303,7 +303,10 @@ def synchroniseer_relaties(session, glossary_id, relaties_json, release, ggm_lei
         heeft_administratie = True
         try:
             for l in json.loads(tekst).get("lijnen", []):
-                a, b = id_van.get(l["van"]), id_van.get(l["naar"])
+                # Administratie van een eerdere release kan nog afgekapte EAID's
+                # bevatten (GGM 2.5.1, 58 IMBOR-objecttypen); zie om_ggm_metadata.
+                a = id_van.get(l["van"]) or id_van.get(aangevulde_eaid(l["van"]))
+                b = id_van.get(l["naar"]) or id_van.get(aangevulde_eaid(l["naar"]))
                 if a and b:
                     administratie_vorig.add(canon(a, b, l["type"]))
         except (ValueError, KeyError, TypeError):

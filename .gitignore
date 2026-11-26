@@ -6,6 +6,7 @@ data/*/ggm_attributen.json
 data/*/ggm_relaties_per_object.json
 data/*/ggm_domeinen_skos.jsonld
 data/*/ggm_xmi.xml
+data/*/ggm.qea
 data/*/ggm_mkdocs.yml
 data/*/ggm_attributen_raw.json
 data/*/ggm_relaties_raw.json

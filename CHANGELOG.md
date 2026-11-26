@@ -7,7 +7,111 @@ en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
 
 ## [Unreleased]
 
+### Toegevoegd
+- `extract_ggm_qea.py`: extractie uit de EA-repository (`.qea`, een
+  SQLite-database) in plaats van de XMI-export. Het GGM-team leest zijn eigen
+  pijplijn sinds 29-10-2026 uit de `.qea`; de XMI is daar "alleen nog een
+  download" en is voor 3.0.0 nog niet bijgewerkt. Het script schrijft dezelfde
+  bestanden in `data/<versie>/` als `extract_ggm.py`; de loaders werken
+  ongewijzigd. De `.qea` en `mkdocs.yml` worden uit de GGM-repo gedownload
+  (`--versie`, `--branch`) of lokaal gelezen (`--qea`, `--mkdocs`).
+  Pariteit met de XMI (GGM 2.5.1): dezelfde 947 objecttypen (EAID, naam, pad,
+  definitie, volgorde) en 1.381 relaties in alle velden. De verschillen zijn
+  verklaard en op elk punt schoner:
+  - 28 rolnamen van associaties worden geen attribuut meer (de XMI zet ze als
+    `ownedAttribute` in de klasse, bijv. "Besluit zaak", "Betrokkene rol");
+  - de toelichting van 130 objecttypen zonder `#NOTES#`-resten of ruis uit de
+    profieltoepassing;
+  - de 265 attributen zonder GUID krijgen hun type, 109 een waardelijst en 2
+    een definitie (de XMI leverde die niet);
+  - 31 waardelijsten en 9 types die door een spatie of regeleinde in een
+    enumeratie- of typenaam werden gemist.
+- `data/v3.0.0/`: handmatige bestanden voor GGM 3.0.0. In
+  `ggm_naam_disambiguatie.json` twee regels voor Team (nieuw: Team in Model
+  Samenwerkomgeving naast Team in Model Jeugd en Wmo Generiek); de regel voor
+  Vordering in Model VTH vervalt.
+
+- **Omschrijvingen volgen het GGM zonder lokale aanpassingen te overschrijven.**
+  Nieuwe optie `--omschrijvingen` met drie standen: `behouden`, `ggm-volgen`
+  (standaard) en `overschrijven` (= `--forceer-omschrijving`). Bij `ggm-volgen`
+  wordt een omschrijving bijgewerkt naar het GGM, tenzij hij lokaal is aangepast.
+  Die blijft staan; is het GGM sindsdien gewijzigd, dan komt de term met de
+  lokale, vorige en nieuwe tekst in het runrapport
+  (`omschrijving_lokaal_ggm_gewijzigd`), zodat de gemeente kan kiezen. Lokale
+  aanpassingen worden herkend aan de nieuwe custom property
+  `ggmOmschrijvingHash`; in bestaande catalogi eenmalig via de
+  versiegeschiedenis (wie zette de omschrijving het laatst: een pipeline-account
+  of iemand anders; `--pipeline-accounts`).
+
 ### Gewijzigd
+- **Standaardgedrag omschrijvingen.** Tot en met v1.2.0 bleef de omschrijving
+  van een bestaande term zonder `--forceer-omschrijving` ongewijzigd, ook als het
+  GGM hem had gewijzigd; alleen `ggmInhoudHash` en het runrapport lieten de
+  wijziging zien. Nu is `ggm-volgen` de standaard. Wie het oude gedrag wil:
+  `--omschrijvingen behouden`.
+- **Herstelde EAID's (GGM 3.0.0).** In GGM 2.5.1 was de GUID van 58
+  IMBOR-objecttypen één teken te kort; in 3.0.0 is er een `0` achter gezet. De
+  loader herkent die vorm (`om_ggm_metadata.afgekapte_eaid`), behandelt beide als
+  hetzelfde element en zet `ggmEaId` op de nieuwe waarde (runrapport:
+  `eaid_hersteld`). Ook de relatie-administratie in `ggmRelatiesData` wordt zo
+  gelezen. Zonder deze regel gaven de 58 een naamconflict, werden hun 668
+  attributen overgeslagen en verwijderde de relatiestap 64 lijnen ten onrechte.
+- **Hernoemen naar een bezette naam (#18).** Wordt een element via zijn EAID
+  hernoemd naar een naam die nog door een verweesde term wordt gebruikt (zijn
+  EAID staat niet meer in het GGM), dan krijgt die term eerst de toevoeging
+  ` (vervallen)`; bij een objecttype gaan zijn attributen mee
+  (`<naam> (vervallen) <attribuut>`). De term wordt niet verwijderd. Staat de
+  andere term nog in het GGM, dan blijft het een fout om handmatig te beoordelen.
+  GGM 3.0.0: Bemiddelingstraject → Bemiddelingsactiviteit (GGM-issue #57).
+- Fouten worden niet meer stil overgeslagen (#18): het runrapport heeft
+  `fouten`, `hernoemen_mislukt` en `attributen_overgeslagen` (attributen van een
+  objecttype dat niet verwerkt kon worden), en de samenvatting telt ze.
+- `verweesd` in het runrapport betekent nu: de `ggmEaId` staat niet in de
+  bronbestanden van deze lading (#18). Wat wel in de bron staat maar door een
+  fout niet is verwerkt, staat apart onder `niet_verwerkt`. Verweesd wordt ook
+  bij `--domein` bepaald.
+- De correctie-pass voor de disambiguatie hernoemt een term alleen als hij bij
+  hetzelfde GGM-element hoort (EAID), en slaat regels over voor objecttypen die
+  niet in de release staan. Zo hangt het hernoemen van Team niet af van de
+  volgorde in het mappingbestand.
+- **Beschrijving van custom properties wordt bijgewerkt.** Tot en met v1.2.0
+  maakte de pipeline een custom property alleen aan als die ontbrak; een
+  aangepaste beschrijving kwam dus alleen in nieuwe catalogi. Nu werkt
+  `ensure_custom_properties` de beschrijving van een bestaande property bij als
+  die afwijkt (melding in de uitvoer; mislukt het, dan een waarschuwing en gaat
+  de lading door). Eerste toepassing: `ggmEaId` noemt niet meer alleen de
+  GGM-XMI, maar "het GGM (uit de XMI-export of het EA-bestand .qea)".
+- **`extract_ggm.py` stopt vanaf GGM 3.0.0.** Bij een versie of branch vanaf
+  3.0.0 stopt het script vóór het downloaden en verwijst het naar
+  `extract_ggm_qea.py`. Zonder deze controle zou `--versie v3.0.0` zonder
+  waarschuwing de XMI uit `v3.0.0/` laden, die op 22-11-2026 nog van
+  21-01-2026 was. Met `--xmi-toestaan` (of een lokaal bestand via `--xmi`) kan
+  het toch, met een waarschuwing. Bij een ref zonder versienummer (zoals
+  `master`) volgt alleen een melding.
+
+### Gevolgen bij herladen
+- **Bronwissel** (XMI → `.qea`, GGM 2.5.1): 209 objecttypen en 305 attributen
+  inhoudelijk gewijzigd, 28 attribuuttermen verweesd (de rolnamen); verder
+  niets. Getest met een nagebootste OpenMetadata: 517 schrijfacties, 0 fouten.
+- **GGM 3.0.0** (na 2.5.1, nagebootste OpenMetadata):
+  - 58 EAID's hersteld;
+  - 4 objecttypen hernoemd (Flexibiliteit, Netwerkcomponent,
+    Bemiddelingsactiviteit, Team (Generiek Jeugd en Wmo)) en 18 attributen;
+  - 7 namen vrijgemaakt;
+  - 30 objecttypen en 127 attributen nieuw;
+  - verweesd: 8 objecttypen en 85 attributen;
+  - relaties: 45 lijnen erbij, 9 vervallen;
+  - 0 conflicten en 0 fouten; een tweede lading doet 0 schrijfacties.
+
+  Inhoudelijk gewijzigd zijn vooral attributen door de MIM-datatypen in 3.0.0
+  (bijv. AN80 → CharacterString).
+- **Eerste lading met deze versie:** `ggmOmschrijvingHash` wordt op elke term
+  gezet (eenmalig één schrijfactie per term). Bij GGM 3.0.0 na 2.5.1 worden 3.477
+  omschrijvingen bijgewerkt (nagebootste OpenMetadata). Drie handmatig
+  aangepaste omschrijvingen in de test bleven staan: twee kwamen in het rapport
+  (het GGM wijzigde ze), één niet (ongewijzigd in het GGM). Een tweede lading doet
+  0 schrijfacties.
+
 - `data/*/relaties.json` staat in `.gitignore`,
   net als de andere gegenereerde bronbestanden.
 - De conceptpagina's in `docs/wiki/` zijn

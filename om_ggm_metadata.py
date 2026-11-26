@@ -11,7 +11,8 @@ Verantwoordelijk voor:
     term in één JSON Patch (werk_ggm_metadata_bij).
 
 Custom properties (alle op glossaryTerm):
-  ggmEaId           EA-GUID uit de GGM-XMI; matchsleutel bij herladen
+  ggmEaId           EA-GUID van het element in het GGM (XMI-export of .qea);
+                    matchsleutel bij herladen
   ggmRelease        GGM-release waaruit de term het laatst is geladen
   ggmEersteRelease  eerste GGM-release waarin de pipeline deze EAID zag
                     (wordt eenmalig gezet en nooit overschreven)
@@ -34,8 +35,9 @@ import time
 
 CUSTOM_PROPERTIES = [
     ("ggmEaId", "string",
-     "Enterprise Architect-GUID van dit element in de GGM-XMI. Blijft gelijk bij "
-     "hernoemen en is de matchsleutel bij het herladen van nieuwe GGM-versies."),
+     "Enterprise Architect-GUID van dit element in het GGM (uit de XMI-export of "
+     "het EA-bestand .qea). Blijft gelijk bij hernoemen en is de matchsleutel bij "
+     "het herladen van nieuwe GGM-versies."),
     ("ggmRelease", "string",
      "GGM-release waaruit deze term het laatst is geladen (bijv. v2.5.1)."),
     ("ggmEersteRelease", "string",
@@ -69,14 +71,19 @@ TERM_FIELDS = "parent,extension,references,synonyms,relatedTerms,domains,tags"
 # ==============================================================================
 
 def ensure_custom_properties(session):
-    """Maak ontbrekende custom properties aan op glossaryTerm. Idempotent.
-    Vereist rechten op het 'type'-resource (Create/EditAll)."""
+    """Maak ontbrekende custom properties aan op glossaryTerm en werk de
+    beschrijving bij van een bestaande property waarvan die afwijkt van
+    CUSTOM_PROPERTIES (zo krijgen bestaande catalogi een aangepaste tekst ook).
+    Idempotent. Vereist rechten op het 'type'-resource (Create/EditAll).
+    Retourneert de namen die zijn aangemaakt; bijwerken wordt gemeld met print.
+    Mislukt het bijwerken van een beschrijving, dan volgt een waarschuwing en
+    gaat de lading door."""
     base = session.base_url
     resp = session.get(f"{base}/api/v1/metadata/types/name/glossaryTerm",
                        params={"fields": "customProperties"})
     resp.raise_for_status()
     term_type = resp.json()
-    bestaand = {cp["name"] for cp in (term_type.get("customProperties") or [])}
+    bestaand = {cp["name"]: cp for cp in (term_type.get("customProperties") or [])}
 
     resp = session.get(f"{base}/api/v1/metadata/types",
                        params={"category": "field", "limit": 100})
@@ -85,7 +92,8 @@ def ensure_custom_properties(session):
 
     aangemaakt = []
     for naam, veldtype, omschrijving in CUSTOM_PROPERTIES:
-        if naam in bestaand:
+        huidig = bestaand.get(naam)
+        if huidig is not None and _norm(huidig.get("description")) == _norm(omschrijving):
             continue
         if veldtype not in veldtypen:
             raise RuntimeError(f"Veldtype '{veldtype}' niet gevonden in OpenMetadata "
@@ -96,10 +104,16 @@ def ensure_custom_properties(session):
             "propertyType": {"id": veldtypen[veldtype], "type": "type"},
         }
         r = session.put(f"{base}/api/v1/metadata/types/{term_type['id']}", json=payload)
-        if not r.ok:
-            raise RuntimeError(f"Aanmaken custom property '{naam}' mislukt: "
-                               f"{r.status_code} {r.text}")
-        aangemaakt.append(naam)
+        if huidig is None:
+            if not r.ok:
+                raise RuntimeError(f"Aanmaken custom property '{naam}' mislukt: "
+                                   f"{r.status_code} {r.text}")
+            aangemaakt.append(naam)
+        elif r.ok:
+            print(f"  Beschrijving custom property '{naam}' bijgewerkt.")
+        else:
+            print(f"  WAARSCHUWING: beschrijving custom property '{naam}' niet bijgewerkt: "
+                  f"{r.status_code} {r.text[:300]}")
     return aangemaakt
 
 

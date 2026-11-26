@@ -125,6 +125,12 @@ python3 extract_ggm.py --versie v2.5.1 --xmi /pad/naar/model.xml
 python3 extract_ggm.py --versie v2.5.1 --alleen-downloaden
 ```
 
+Vanaf GGM 3.0.0 stopt `extract_ggm.py` vóór het downloaden en verwijst naar
+`extract_ggm_qea.py`: het GGM-team werkt in de `.qea` en de XMI kan achterlopen
+(de XMI in `v3.0.0/` was op 22-11-2026 nog van 21-01-2026). Wie de XMI toch wil
+gebruiken, geeft `--xmi-toestaan` op (of een lokaal bestand met `--xmi`) en
+controleert eerst of de XMI bij die release is bijgewerkt.
+
 ## extract_ggm_qea.py — GGM uit de `.qea`
 
 Het GGM-team leest zijn eigen pijplijn sinds oktober 2026 rechtstreeks uit
@@ -247,7 +253,7 @@ het entiteittype `glossaryTerm`:
 
 | Custom property | Inhoud |
 |---|---|
-| `ggmEaId` | Enterprise Architect-GUID uit de GGM-XMI; **matchsleutel bij herladen** |
+| `ggmEaId` | Enterprise Architect-GUID van het element in het GGM (XMI-export of `.qea`); **matchsleutel bij herladen** |
 | `ggmRelease` | GGM-release waaruit de term het laatst is geladen |
 | `ggmEersteRelease` | Eerste release waarin de pipeline het element zag (wordt nooit overschreven) |
 | `ggmInhoudHash` | Hash over definitie, toelichting en attributen; wijzigt alleen bij inhoudelijke wijziging |

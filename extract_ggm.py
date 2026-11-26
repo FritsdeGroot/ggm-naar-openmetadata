@@ -38,6 +38,11 @@ Gebruik:
 
     # Alleen XMI downloaden, niet opnieuw genereren
     python3 extract_ggm.py --alleen-downloaden
+
+Vanaf GGM 3.0.0 is de .qea de bron (extract_ggm_qea.py). Het GGM-team werkt
+sindsdien in de .qea en de XMI kan achterlopen. Voor een versie vanaf 3.0.0
+stopt dit script daarom vóór het downloaden, tenzij --xmi-toestaan of een
+lokaal bestand (--xmi) is opgegeven.
 """
 
 import sys
@@ -85,6 +90,19 @@ def xmi_paden_voor_versie(versie):
     ]
 
 GGM_MKDOCS_PAD = "mkdocs.yml"
+
+# Vanaf deze GGM-versie is de .qea de bron. Het GGM-team leest zijn pijplijn
+# sinds oktober 2026 uit de .qea; de XMI is daar "alleen nog een download" en
+# loopt mogelijk achter (de XMI in v3.0.0/ was op 22-11-2026 nog van 21-01-2026).
+QEA_BRON_VANAF = (3, 0, 0)
+
+
+def versie_uit_ref(ref):
+    """(major, minor, patch) uit een versie-tag of branchnaam, bijv. 'v3.0.0' of
+    'Voorbereidingen-Release-v3.0.0'; None als er geen versienummer in staat
+    (bijv. 'master')."""
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)", ref or "")
+    return tuple(int(x) for x in m.groups()) if m else None
 
 
 # ==============================================================================
@@ -876,9 +894,31 @@ def main():
     parser.add_argument("--alleen-downloaden", action="store_true",
                         help="Alleen de XMI downloaden, geen JSON-bestanden genereren")
     parser.add_argument("--xmi", help="Gebruik een lokaal XMI-bestand i.p.v. te downloaden")
+    parser.add_argument("--xmi-toestaan", action="store_true",
+                        help="Ook vanaf GGM 3.0.0 de XMI uit de repository downloaden "
+                             "(controleer eerst of die bij de release is bijgewerkt)")
     args = parser.parse_args()
 
     ref = args.branch or args.versie
+
+    # Vanaf GGM 3.0.0 is de .qea de bron; de XMI kan achterlopen.
+    versie = versie_uit_ref(args.branch) or versie_uit_ref(args.versie)
+    if versie and versie >= QEA_BRON_VANAF:
+        qea_opdracht = (f"python3 extract_ggm_qea.py --versie v{'.'.join(map(str, versie))}"
+                        + (f" --branch {args.branch}" if args.branch else ""))
+        if not (args.xmi or args.xmi_toestaan):
+            sys.exit(
+                f"GGM {ref}: vanaf GGM 3.0.0 is de .qea de bron. De XMI in de repository "
+                f"kan achterlopen op het model.\n"
+                f"Gebruik:\n  {qea_opdracht}\n"
+                f"Wil je toch de XMI uit de repository gebruiken, voeg dan --xmi-toestaan toe "
+                f"(controleer eerst of de XMI bij deze release is bijgewerkt)."
+            )
+        print(f"WAARSCHUWING: GGM {ref} wordt uit de XMI gelezen. Vanaf 3.0.0 is de .qea "
+              f"de bron en kan de XMI achterlopen ({qea_opdracht}).")
+    elif not args.xmi and not versie:
+        print(f"Let op: '{ref}' bevat geen versienummer. Is dit GGM 3.0.0 of later, "
+              f"gebruik dan extract_ggm_qea.py; de XMI kan achterlopen.")
     # Standaard uitvoermap: data/<versie>/ zodat bestanden per versie worden bewaard
     uitvoer = Path(args.uitvoer) if args.uitvoer else Path("data") / ref
     uitvoer.mkdir(parents=True, exist_ok=True)

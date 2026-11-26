@@ -74,6 +74,20 @@ en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
   hetzelfde GGM-element hoort (EAID), en slaat regels over voor objecttypen die
   niet in de release staan. Zo hangt het hernoemen van Team niet af van de
   volgorde in het mappingbestand.
+- **Beschrijving van custom properties wordt bijgewerkt.** Tot en met v1.2.0
+  maakte de pipeline een custom property alleen aan als die ontbrak; een
+  aangepaste beschrijving kwam dus alleen in nieuwe catalogi. Nu werkt
+  `ensure_custom_properties` de beschrijving van een bestaande property bij als
+  die afwijkt (melding in de uitvoer; mislukt het, dan een waarschuwing en gaat
+  de lading door). Eerste toepassing: `ggmEaId` noemt niet meer alleen de
+  GGM-XMI, maar "het GGM (uit de XMI-export of het EA-bestand .qea)".
+- **`extract_ggm.py` stopt vanaf GGM 3.0.0.** Bij een versie of branch vanaf
+  3.0.0 stopt het script vóór het downloaden en verwijst het naar
+  `extract_ggm_qea.py`. Zonder deze controle zou `--versie v3.0.0` zonder
+  waarschuwing de XMI uit `v3.0.0/` laden, die op 22-11-2026 nog van
+  21-01-2026 was. Met `--xmi-toestaan` (of een lokaal bestand via `--xmi`) kan
+  het toch, met een waarschuwing. Bij een ref zonder versienummer (zoals
+  `master`) volgt alleen een melding.
 
 ### Gevolgen bij herladen
 - **Bronwissel** (XMI → `.qea`, GGM 2.5.1): 209 objecttypen en 305 attributen

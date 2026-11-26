@@ -12,6 +12,20 @@ en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
   net als de andere gegenereerde bronbestanden.
 - De conceptpagina's in `docs/wiki/` zijn
   verwijderd; de wiki van de repository is leidend.
+- Tagged values op relaties worden gelezen via dezelfde normalisatie als
+  objecttypen en attributen (hoofdletters, koppeltekens, spaties). Voorbereiding
+  op GGM 3.0.0, waarin tagnamen worden gelijkgetrokken (#16).
+- Memo-tags in de XMI: de inhoud wordt uit het notitieveld gelezen in plaats van
+  de waarde `<memo>`. Lege waarden, `-`, `nan` en de omschrijving van de tag uit
+  het MIM-profiel tellen als geen waarde (#16).
+
+### Gevolgen bij herladen
+- 314 attributen krijgen een toelichting uit het GGM. Hun `ggmInhoudHash`
+  wijzigt en het runrapport meldt ze als inhoudelijk gewijzigd. Dit is geen
+  wijziging in het GGM, maar het gevolg van het lezen van memo-tags.
+- `relaties.json`: 39 relaties met een toelichting (was 1, die onterecht
+  `<memo>` bevatte) en een nieuw veld `tags` met alle tagged values per relatie.
+  Niet zichtbaar in OpenMetadata.
 
 ## [1.2.0] - 2026-10-27
 

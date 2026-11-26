@@ -7,6 +7,11 @@ en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
 
 ## [Unreleased]
 
+> Concept voor v1.3.0. Wordt uitgebracht na de officiële release van GGM 3.0.0.
+> De aantallen voor GGM 3.0.0 zijn gemeten met de werkversie van 18-11-2026
+> (`Voorbereidingen-Release-v3.0.0`, c1e974a) en worden bij de release
+> bijgewerkt.
+
 ### Toegevoegd
 - `extract_ggm_qea.py`: extractie uit de EA-repository (`.qea`, een
   SQLite-database) in plaats van de XMI-export. Het GGM-team leest zijn eigen
@@ -88,48 +93,76 @@ en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
   21-01-2026 was. Met `--xmi-toestaan` (of een lokaal bestand via `--xmi`) kan
   het toch, met een waarschuwing. Bij een ref zonder versienummer (zoals
   `master`) volgt alleen een melding.
-
-### Gevolgen bij herladen
-- **Bronwissel** (XMI → `.qea`, GGM 2.5.1): 209 objecttypen en 305 attributen
-  inhoudelijk gewijzigd, 28 attribuuttermen verweesd (de rolnamen); verder
-  niets. Getest met een nagebootste OpenMetadata: 517 schrijfacties, 0 fouten.
-- **GGM 3.0.0** (na 2.5.1, nagebootste OpenMetadata):
-  - 58 EAID's hersteld;
-  - 4 objecttypen hernoemd (Flexibiliteit, Netwerkcomponent,
-    Bemiddelingsactiviteit, Team (Generiek Jeugd en Wmo)) en 18 attributen;
-  - 7 namen vrijgemaakt;
-  - 30 objecttypen en 127 attributen nieuw;
-  - verweesd: 8 objecttypen en 85 attributen;
-  - relaties: 45 lijnen erbij, 9 vervallen;
-  - 0 conflicten en 0 fouten; een tweede lading doet 0 schrijfacties.
-
-  Inhoudelijk gewijzigd zijn vooral attributen door de MIM-datatypen in 3.0.0
-  (bijv. AN80 → CharacterString).
-- **Eerste lading met deze versie:** `ggmOmschrijvingHash` wordt op elke term
-  gezet (eenmalig één schrijfactie per term). Bij GGM 3.0.0 na 2.5.1 worden 3.477
-  omschrijvingen bijgewerkt (nagebootste OpenMetadata). Drie handmatig
-  aangepaste omschrijvingen in de test bleven staan: twee kwamen in het rapport
-  (het GGM wijzigde ze), één niet (ongewijzigd in het GGM). Een tweede lading doet
-  0 schrijfacties.
-
-- `data/*/relaties.json` staat in `.gitignore`,
-  net als de andere gegenereerde bronbestanden.
-- De conceptpagina's in `docs/wiki/` zijn
-  verwijderd; de wiki van de repository is leidend.
 - Tagged values op relaties worden gelezen via dezelfde normalisatie als
   objecttypen en attributen (hoofdletters, koppeltekens, spaties). Voorbereiding
   op GGM 3.0.0, waarin tagnamen worden gelijkgetrokken (#16).
 - Memo-tags in de XMI: de inhoud wordt uit het notitieveld gelezen in plaats van
   de waarde `<memo>`. Lege waarden, `-`, `nan` en de omschrijving van de tag uit
   het MIM-profiel tellen als geen waarde (#16).
+- `data/*/relaties.json` staat in `.gitignore`,
+  net als de andere gegenereerde bronbestanden.
+
+### Verwijderd
+- De conceptpagina's in `docs/wiki/` zijn
+  verwijderd; de wiki van de repository is leidend.
 
 ### Gevolgen bij herladen
-- 314 attributen krijgen een toelichting uit het GGM. Hun `ggmInhoudHash`
-  wijzigt en het runrapport meldt ze als inhoudelijk gewijzigd. Dit is geen
-  wijziging in het GGM, maar het gevolg van het lezen van memo-tags.
-- `relaties.json`: 39 relaties met een toelichting (was 1, die onterecht
-  `<memo>` bevatte) en een nieuw veld `tags` met alle tagged values per relatie.
-  Niet zichtbaar in OpenMetadata.
+- **GGM 3.0.0 na 2.5.1** (test-VM, OpenMetadata 2.1.0; gelijk aan de
+  nagebootste OpenMetadata):
+  - 58 EAID's hersteld;
+  - 4 objecttypen hernoemd (Flexibiliteit, Netwerkcomponent,
+    Bemiddelingsactiviteit, Team (Generiek Jeugd en Wmo)) en 18 attributen;
+  - 7 namen vrijgemaakt (` (vervallen)`);
+  - 30 objecttypen en 127 attributen nieuw;
+  - 4.189 termen inhoudelijk gewijzigd, vooral attributen door de MIM-datatypen
+    (bijv. AN80 → CharacterString);
+  - verweesd: 8 objecttypen en 85 attributen;
+  - relaties: 45 lijnen erbij, 9 vervallen;
+  - 0 conflicten en 0 fouten; een tweede lading doet 0 schrijfacties.
+- **Eerste lading met deze versie:** `ggmOmschrijvingHash` wordt op elke term
+  gezet (eenmalig één schrijfactie per term). Voor omschrijvingen die afwijken
+  van het GGM vraagt de loader eenmalig de versiegeschiedenis op. Op de test-VM
+  (GGM 3.0.0 na 2.5.1): 3.498 omschrijvingen bijgewerkt en ongeveer 3.500 keer
+  de versiegeschiedenis opgevraagd. Drie handmatig aangepaste omschrijvingen
+  bleven staan: twee kwamen in het runrapport (het GGM wijzigde ze), één niet
+  (ongewijzigd in het GGM). Een tweede lading doet 0 schrijfacties.
+- **Bronwissel alleen** (XMI → `.qea`, GGM 2.5.1, nagebootste OpenMetadata): 209
+  objecttypen en 305 attributen inhoudelijk gewijzigd, 28 attribuuttermen
+  verweesd (de rolnamen); verder niets. 517 schrijfacties, 0 fouten.
+- **Alleen #16** (XMI, GGM 2.5.1): 314 attributen krijgen een toelichting uit
+  het GGM. Hun `ggmInhoudHash` wijzigt en het runrapport meldt ze als
+  inhoudelijk gewijzigd. Dit is geen wijziging in het GGM, maar het gevolg van
+  het lezen van memo-tags. `relaties.json`: 39 relaties met een toelichting (was
+  1, die onterecht `<memo>` bevatte) en een nieuw veld `tags` met alle tagged
+  values per relatie. Niet zichtbaar in OpenMetadata.
+
+### Upgraden vanaf 1.2.0
+Maak eerst een back-up, zie de wikipagina *Back-up en restore*.
+
+1. Genereer de bronbestanden uit de `.qea`:
+   `python3 extract_ggm_qea.py --versie v3.0.0`. `extract_ggm.py` stopt vanaf
+   GGM 3.0.0, omdat de XMI kan achterlopen.
+2. De handmatige bestanden voor 3.0.0 staan in `data/v3.0.0/`. Heb je die van
+   2.5.1 zelf aangepast, neem je aanpassingen dan over.
+3. Laad de domeinen: `python3 ggm_naar_openmetadata_domains.py --versie v3.0.0`.
+4. Ga na onder welk account de pipeline eerder heeft geladen, bijvoorbeeld in de
+   versiegeschiedenis van een GGM-term. Is dat een ander account dan het account
+   waarmee je nu laadt, geef het dan op met `--pipeline-accounts`. Anders telt
+   elke omschrijving die afwijkt van het GGM als lokale aanpassing en blijft die
+   staan. De loader toont bij de start welke accounts hij gebruikt.
+5. Laad de termen:
+   `python3 ggm_objecttypen_naar_openmetadata.py --versie v3.0.0 --alle
+   --met-attributen --met-relaties` (eventueel met `--pipeline-accounts`).
+6. Beoordeel het runrapport: `omschrijving_lokaal_ggm_gewijzigd` (lokale
+   omschrijving, terwijl het GGM de tekst wijzigde), `verweesd` (niet meer in
+   het GGM) en termen met de toevoeging ` (vervallen)`.
+7. Een tweede lading zonder wijzigingen schrijft niets.
+
+Wil je de omschrijvingen houden zoals ze zijn (gedrag van v1.2.0), gebruik dan
+`--omschrijvingen behouden`.
+
+Getest op OpenMetadata 2.1.0 met GGM 2.5.1 en de werkversie van GGM 3.0.0
+(18-11-2026); de wijzigingen uit #16 ook op OpenMetadata 2.0.5.
 
 ## [1.2.0] - 2026-10-27
 

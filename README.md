@@ -5,7 +5,7 @@ Scripts om het **Gemeentelijk Gegevensmodel (GGM)** van [Gemeente Delft](https:/
 Het resultaat is een doorzoekbare, domeingestructureerde **data-glossary** met:
 - **~947 objecttypen** als Glossary Terms, elk gekoppeld aan hun (sub)domein en hoofddomein-tag (exact aantal afhankelijk van de GGM-versie en extractie)
 - **~4500 attributen** als child Glossary Terms (met type, definitie en eventuele waardelijst)
-- **425 relaties** tussen objecttypen (uit `uml:Association`) in de beschrijving en als klikbare `relatedTerms`
+- **~1.400 relaties** tussen objecttypen, getypeerd (generalisatie, aggregatie/compositie, associatie), als klikbare `relatedTerms` en in de beschrijving
 - **49 domeinen** als OpenMetadata Domains (hiërarchisch, conform de GGM-packagestructuur)
 
 > **Achtergrond**: dit project is onderdeel van de aanpak om een gemeentelijke metadata-/MCP-voorziening te bouwen die GGM-objecttypen, AVG-/PII-classificaties en Woo-informatiecategorieën met elkaar verbindt. De data-glossary vormt daarvoor de basislaag.
@@ -27,7 +27,7 @@ Het resultaat is een doorzoekbare, domeingestructureerde **data-glossary** met:
 ```bash
 # 0. Repository ophalen
 git clone https://github.com/FritsdeGroot/ggm-naar-openmetadata.git
-cd ggm-naar-openmetadata-
+cd ggm-naar-openmetadata
 
 # 1. Bronbestanden genereren uit de GGM-repo → opgeslagen in data/v2.5.1/
 python3 extract_ggm.py --versie v2.5.1

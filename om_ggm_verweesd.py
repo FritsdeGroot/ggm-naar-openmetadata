@@ -86,17 +86,20 @@ def verwerk_verweesd(session, index, modus, workflow, rapport):
         return f"{len(termen)} verweesd; geen actie (--verweesd {modus})"
 
     if modus == "deprecated":
-        if workflow == "actief":
-            rapport["verweesd_niet_gemarkeerd"] = [
-                {"ea_id": (t.get("extension") or {}).get("ggmEaId"), "fqn": t.get("fullyQualifiedName"),
-                 "reden": f"workflow {WORKFLOW_NAAM} actief"} for t in termen]
-            return (f"{len(termen)} verweesd NIET op Deprecated gezet: de workflow {WORKFLOW_NAAM} is actief. "
-                    f"Schort hem op in een servicewindow en laad opnieuw (zie wiki, upgradeprocedure)")
+        open_termen = []
         for t in termen:
             item = {"ea_id": (t.get("extension") or {}).get("ggmEaId"), "fqn": t.get("fullyQualifiedName")}
             if t.get("entityStatus") == "Deprecated":
                 rapport["verweesd_al_deprecated"].append(item)
-                continue
+            else:
+                open_termen.append((t, item))
+        if workflow == "actief" and open_termen:
+            rapport["verweesd_niet_gemarkeerd"] = [dict(item, reden=f"workflow {WORKFLOW_NAAM} actief")
+                                                   for _, item in open_termen]
+            return (f"{len(open_termen)} verweesd NIET op Deprecated gezet: de workflow {WORKFLOW_NAAM} is actief "
+                    f"({len(rapport['verweesd_al_deprecated'])} waren het al). Schort hem op in een "
+                    f"servicewindow en laad opnieuw (zie wiki, upgradeprocedure)")
+        for t, item in open_termen:
             r = _patch(session, t["id"], [{"op": "replace", "path": "/entityStatus", "value": "Deprecated"}])
             if r.ok:
                 t["entityStatus"] = "Deprecated"

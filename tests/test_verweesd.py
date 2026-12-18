@@ -97,6 +97,20 @@ class VerweesdTest(unittest.TestCase):
         self.assertEqual(len(rapport["verweesd_niet_gemarkeerd"]), 4)
         self.assertFalse([a for a in om.aanroepen if a[0] == "PATCH"])
 
+    def test_al_deprecated_met_workflow_actief_geeft_geen_melding(self):
+        # Tweede lading na het servicewindow: workflow weer actief, alles al Deprecated
+        om, idx = catalogus()
+        om.workflow = "opgeschort"
+        verwerk_verweesd(om, idx, "deprecated", "opgeschort", {})
+        om.workflow = "actief"
+        om.aanroepen.clear()
+        rapport = {}
+        samenvatting = verwerk_verweesd(om, idx, "deprecated", "actief", rapport)
+        self.assertNotIn("NIET", samenvatting)
+        self.assertEqual(rapport["verweesd_niet_gemarkeerd"], [])
+        self.assertEqual(len(rapport["verweesd_al_deprecated"]), 4)
+        self.assertFalse([a for a in om.aanroepen if a[0] == "PATCH"])
+
     def test_verwijderen_is_hard_delete_en_naam_wordt_vrij(self):
         om, idx = catalogus()
         rapport = {}

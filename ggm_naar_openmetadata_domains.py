@@ -111,6 +111,32 @@ def get_or_create_domain(session, name, description, parent_fqn=None):
     return own_fqn
 
 
+def domein_fqns(by_id, children):
+    """Alle domein-FQN's zoals walk() ze aanmaakt, zonder OpenMetadata."""
+    fqns = []
+
+    def stap(node_id, parent_fqn, parent_label):
+        name = get_label(by_id[node_id], parent_label)
+        own_fqn = f"{parent_fqn}.{name}" if parent_fqn else name
+        fqns.append(own_fqn)
+        for child in children.get(node_id, []):
+            stap(child["@id"], own_fqn, name)
+
+    for top_node in children.get(None, []):
+        stap(top_node["@id"], None, None)
+    return fqns
+
+
+def domeinen_zonder_pad(fqns, path_mapping):
+    """Subdomeinen uit de SKOS waar geen regel in ggm_pad_naar_domain.json naar
+    verwijst (direct of via een dieper subdomein). Zulke domeinen blijven leeg in
+    OpenMetadata. Hoofddomeinen tellen niet mee: daar vallen objecttypen zonder
+    regel vanzelf op terug."""
+    doelen = {v for k, v in path_mapping.items() if not k.startswith("_")}
+    return [f for f in fqns
+            if "." in f and f not in doelen and not any(d.startswith(f + ".") for d in doelen)]
+
+
 def walk(session, node_id, by_id, children, parent_fqn, parent_label, definitions):
     node = by_id[node_id]
     name = get_label(node, parent_label)
@@ -134,6 +160,7 @@ def main():
     parser.add_argument("--versie", help="GGM-versie (bijv. v2.5.1) — bepaalt automatisch de datamap data/<versie>/")
     parser.add_argument("--skos", default=None, help="Pad naar ggm_domeinen_skos.jsonld (overschrijft --versie)")
     parser.add_argument("--definities", default=None, help="Pad naar ggm_definities.json (overschrijft --versie)")
+    parser.add_argument("--mapping", default=None, help="Pad naar ggm_pad_naar_domain.json (overschrijft --versie); alleen voor de controle op lege domeinen")
     args = parser.parse_args()
 
     v = args.versie
@@ -147,6 +174,7 @@ def main():
 
     skos_path = resolve("ggm_domeinen_skos.jsonld", args.skos)
     definitions_path = resolve("ggm_definities.json", args.definities)
+    mapping_path = resolve("ggm_pad_naar_domain.json", args.mapping)
 
     if v:
         print(f"GGM-versie: {v}  (datamap: data/{v}/)\n")
@@ -164,6 +192,18 @@ def main():
 
     for top_node in children.get(None, []):
         walk(session, top_node["@id"], by_id, children, None, None, definitions)
+
+    if os.path.exists(mapping_path):
+        with open(mapping_path, "r", encoding="utf-8") as f:
+            path_mapping = json.load(f)
+        zonder_pad = domeinen_zonder_pad(domein_fqns(by_id, children), path_mapping)
+        if zonder_pad:
+            print(f"\nLET OP: {len(zonder_pad)} domein(en) uit de SKOS zonder regel in {mapping_path};")
+            print("        daar komen geen objecttypen in. Bewust leeg, of een regel toevoegen?")
+            for fqn in zonder_pad:
+                print(f"  - {fqn}")
+    else:
+        print(f"\n(Geen controle op lege domeinen: {mapping_path} niet gevonden.)")
 
     print("\nKlaar.")
 

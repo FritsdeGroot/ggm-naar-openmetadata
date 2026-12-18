@@ -37,7 +37,7 @@ from voortgang import Voortgang, instrumenteer_sessie
 from om_ggm_metadata import (
     ensure_custom_properties, haal_alle_termen, TermIndex,
     OmschrijvingBeleid, OMSCHRIJVING_STANDEN, verwerk_omschrijving, omschrijving_hash,
-    hernoem_term, werk_ggm_metadata_bij, TERM_FIELDS, afgekapte_eaid,
+    hernoem_term, werk_ggm_metadata_bij, TERM_FIELDS, afgekapte_eaid, naamsleutel,
 )
 from om_ggm_relaties import (
     ensure_relatie_properties, synchroniseer_relaties, relaties_tekst,
@@ -381,22 +381,34 @@ def zoek_bestaande_term(session, index, ggm_item, parent_naam, gewenste_naam, ow
     term, hoe = index.zoek(ea_id, parent_naam, gewenste_naam)
 
     if hoe == "conflict":
-        bestaand = index.op_naam.get((parent_naam, gewenste_naam))
+        # De naam is in gebruik door een ander GGM-element (andere EAID). Is die
+        # term verweesd, of staat hij in de bron onder een andere naam, dan wordt
+        # de naam eerst vrijgemaakt en kan het nieuwe element worden aangemaakt
+        # (issue #22). Anders is het een echt conflict.
+        bestaand = index.term_op_naam(parent_naam, gewenste_naam)
         bestaand_eaid = (bestaand.get("extension") or {}).get("ggmEaId")
+        fout, hoe_vrij = zorg_dat_naam_vrij_is(session, index, gewenste_naam, None, rapport)
+        if not fout:
+            return None, f" + naam vrijgemaakt ({hoe_vrij})"
         melding = {
             "fqn": own_fqn, "ea_id_ggm": ea_id,
             "ea_id_in_openmetadata": bestaand_eaid,
             "bestaande_term_in_ggm": index.in_bron(bestaand_eaid),
+            "reden": fout,
         }
         if rapport is not None:
             rapport["eaid_conflicten"].append(melding)
-        toelichting = ("die term staat nog in het GGM" if melding["bestaande_term_in_ggm"]
-                       else "die term is verweesd: zijn EAID staat niet meer in het GGM")
-        return None, (f"FOUT: naam al in gebruik door ander GGM-element "
-                      f"({bestaand_eaid}; {toelichting}); handmatig beoordelen")
+        return None, f"FOUT: naam al in gebruik door ander GGM-element: {fout}"
 
     if term is None:
-        return None, ""
+        # Nieuw element. OpenMetadata eist een glossary-brede unieke naam
+        # (hoofdletterongevoelig, ook tegenover soft-verwijderde termen).
+        fout, hoe_vrij = zorg_dat_naam_vrij_is(session, index, gewenste_naam, None, rapport)
+        if fout:
+            if rapport is not None:
+                rapport["eaid_conflicten"].append({"fqn": own_fqn, "ea_id_ggm": ea_id, "reden": fout})
+            return None, f"FOUT: naam niet beschikbaar: {fout}"
+        return None, (f" + naam vrijgemaakt ({hoe_vrij})" if hoe_vrij else "")
 
     suffix = ""
     if hoe == "eaid_hersteld":
@@ -420,14 +432,12 @@ def zoek_bestaande_term(session, index, ggm_item, parent_naam, gewenste_naam, ow
 
     if via_eaid and term["name"] != gewenste_naam:
         oude_naam = term["name"]
-        bezet = index.op_termnaam.get(gewenste_naam)
-        if bezet is not None and bezet["id"] != term["id"]:
-            fout = maak_naam_vrij(session, index, bezet, rapport)
-            if fout:
-                if rapport is not None:
-                    rapport["hernoemen_mislukt"].append({"ea_id": ea_id, "van": oude_naam, "naar": gewenste_naam,
-                                                         "reden": fout})
-                return None, f"FOUT bij hernoemen (EAID) '{oude_naam}' -> '{gewenste_naam}': {fout}"
+        fout, _ = zorg_dat_naam_vrij_is(session, index, gewenste_naam, term["id"], rapport)
+        if fout:
+            if rapport is not None:
+                rapport["hernoemen_mislukt"].append({"ea_id": ea_id, "van": oude_naam, "naar": gewenste_naam,
+                                                     "reden": fout})
+            return None, f"FOUT bij hernoemen (EAID) '{oude_naam}' -> '{gewenste_naam}': {fout}"
         index.verwijder(term)
         try:
             term = hernoem_term(session, term, gewenste_naam)
@@ -444,6 +454,72 @@ def zoek_bestaande_term(session, index, ggm_item, parent_naam, gewenste_naam, ow
     elif hoe == "naam" and ea_id and not (term.get("extension") or {}).get("ggmEaId"):
         suffix = " + EAID gekoppeld"
     return term, suffix
+
+
+def zorg_dat_naam_vrij_is(session, index, naam, eigen_id, rapport):
+    """Zorg dat 'naam' beschikbaar is voor het element met term-id eigen_id
+    (None voor een nieuw element). Retourneert (fout, hoe):
+      fout None en hoe None:  de naam was al vrij (of is van de term zelf);
+      fout None en hoe tekst: de naam is vrijgemaakt;
+      fout tekst:             de naam is niet vrij te maken.
+
+    Bezet door een andere term:
+      - verweesd (EAID niet meer in het GGM): toevoeging ' (vervallen)' (#18);
+      - in het GGM onder een andere naam (wordt later in deze run hernoemd):
+        nu al hernoemen naar die naam (#22, bijv. Geo-Object -> IMGeo-object
+        vóór het aanmaken van het nieuwe Geo-object);
+      - in het GGM onder deze naam, of zonder ggmEaId: echt conflict.
+    Bezet door een soft-verwijderde term: niet automatisch oplossen; die term
+    moet definitief worden verwijderd of hersteld (#22/#23)."""
+    if index is None:
+        return None, None
+    bezet = index.term_op_termnaam(naam)
+    if bezet is not None and bezet["id"] != eigen_id:
+        eaid = (bezet.get("extension") or {}).get("ggmEaId")
+        fqn = bezet.get("fullyQualifiedName")
+        if not eaid:
+            return f"'{fqn}' (zonder ggmEaId); handmatig beoordelen", None
+        if not index.in_bron(eaid):
+            fout = maak_naam_vrij(session, index, bezet, rapport)
+            return (fout, None) if fout else (None, f"'{fqn}' is verweesd en kreeg '{VERVALLEN.strip()}'")
+        doel = index.gewenste_naam_van(eaid)
+        if doel and naamsleutel(doel) != naamsleutel(naam):
+            fout = hernoem_vooraf(session, index, bezet, doel, rapport)
+            return (fout, None) if fout else (None, f"'{fqn}' vooraf hernoemd naar '{doel}' volgens het GGM")
+        return (f"'{fqn}' ({eaid}) staat onder deze naam in het GGM; handmatig beoordelen", None)
+    verwijderd = index.verwijderd_met_naam(naam)
+    if verwijderd is not None and verwijderd["id"] != eigen_id:
+        return (f"'{verwijderd.get('fullyQualifiedName')}' is verwijderd (soft delete) maar houdt de naam bezet; "
+                f"definitief verwijderen (hard delete) of herstellen", None)
+    return None, None
+
+
+def hernoem_vooraf(session, index, term, doel, rapport):
+    """Hernoem een term die in het GGM al een andere naam heeft, omdat een ander
+    element zijn huidige naam nodig heeft (issue #22). Bij een objecttype krijgen
+    de attributen in de index de nieuwe parentnaam; hun eigen naam
+    ('<Objecttype> <attribuut>') wordt later in deze run via hun EAID bijgewerkt.
+    Retourneert None bij succes, anders de reden."""
+    ea_id = (term.get("extension") or {}).get("ggmEaId")
+    oude = term["name"]
+    fout, _ = zorg_dat_naam_vrij_is(session, index, doel, term["id"], rapport)
+    if fout:
+        return f"vooraf hernoemen van '{oude}' naar '{doel}' niet mogelijk: {fout}"
+    kinderen = index.kinderen_van(oude) if not term.get("parent") else []
+    index.verwijder(term)
+    try:
+        nieuw = hernoem_term(session, term, doel)
+    except RuntimeError as e:
+        index.voeg_toe(term)
+        return f"vooraf hernoemen van '{oude}' naar '{doel}' mislukt: {e}"
+    index.voeg_toe(nieuw)
+    for kind in kinderen:
+        index.verwijder(kind)
+        kind["parent"] = dict(kind.get("parent") or {}, name=doel)
+        index.voeg_toe(kind)
+    if rapport is not None:
+        rapport["hernoemd_via_eaid"].append({"ea_id": ea_id, "van": oude, "naar": doel, "vooraf": True})
+    return None
 
 
 VERVALLEN = " (vervallen)"
@@ -467,12 +543,12 @@ def maak_naam_vrij(session, index, bezet, rapport):
 
     oude = bezet["name"]
     nieuwe, i = oude + VERVALLEN, 2
-    while nieuwe in index.op_termnaam:
+    while index.naam_bezet(nieuwe):
         nieuwe, i = f"{oude} (vervallen {i})", i + 1
 
     kinderen = []
     if not bezet.get("parent"):
-        kinderen = [t for (p, n), t in list(index.op_naam.items()) if p == oude and n.startswith(oude + " ")]
+        kinderen = [t for t in index.kinderen_van(oude) if t["name"].startswith(oude + " ")]
 
     index.verwijder(bezet)
     try:
@@ -556,7 +632,7 @@ def get_or_create_attribute_term(session, glossary_fqn, parent_fqn, parent_displ
         if not resp.ok:
             return own_fqn, f"FOUT bij aanmaken {resp.status_code}: {resp.text}"
         term = resp.json()
-        status = "aangemaakt"
+        status = "aangemaakt" + (status or "")
         if ggm_item:
             ggm_item = dict(ggm_item, omschrijving_hash=omschrijving_hash(term.get("description")))
 
@@ -1106,8 +1182,23 @@ Voorbeelden:
         bron_eaids = {o["ea_id"] for o in objecttypen if o.get("ea_id")}
         attrs_bron = attributen_map or (load_attributen(pad_attributen) if os.path.exists(pad_attributen) else {})
         bron_eaids |= {a["ea_id"] for lijst in attrs_bron.values() for a in lijst if a.get("ea_id")}
-        index = TermIndex(alle_termen, bron_eaids=bron_eaids)
-        print(f"Index: {len(alle_termen)} bestaande termen, {len(index.op_eaid)} met ggmEaId.")
+        # Gewenste termnaam per EAID volgens de bron: nodig om een term die een
+        # nieuw element in de weg zit vooraf te hernoemen (#22).
+        gewenste_naam = {}
+        for o in objecttypen:
+            o_naam = resolve_term_name(o, disambiguation_map)
+            if o.get("ea_id"):
+                gewenste_naam[o["ea_id"]] = o_naam
+            for a in attrs_bron.get((o["naam"], tuple(o["pad"])), []):
+                if a.get("ea_id"):
+                    gewenste_naam[a["ea_id"]] = f"{o_naam} {clean_attribute_name(a['naam'])}"
+        index = TermIndex(alle_termen, bron_eaids=bron_eaids, gewenste_naam=gewenste_naam)
+        # Soft-verwijderde termen houden hun naam bezet (#22/#23)
+        verwijderd = haal_alle_termen(session, glossary_id, fields="parent,extension", toon_voortgang=False,
+                                      include="deleted")
+        index.voeg_verwijderd_toe(verwijderd)
+        print(f"Index: {len(alle_termen)} bestaande termen, {len(index.op_eaid)} met ggmEaId"
+              + (f", {len(verwijderd)} verwijderd (soft delete; namen blijven bezet)." if verwijderd else "."))
         if index.dubbele_eaid:
             print(f"  WAARSCHUWING: {len(index.dubbele_eaid)} EAID's komen op meer dan één term voor (zie runrapport).")
         print()

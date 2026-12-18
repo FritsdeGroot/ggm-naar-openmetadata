@@ -1,0 +1,145 @@
+"""Nagebootste OpenMetadata (alleen woordenlijsttermen) voor tests van de loader.
+
+Bootst het gedrag na dat op OpenMetadata 2.1.1 is vastgesteld (test-VM,
+16/17-12-2026):
+  - een termnaam is uniek binnen de glossary, hoofdletterongevoelig
+    ("Geo-object" kan niet worden aangemaakt zolang "Geo-Object" bestaat);
+  - een soft-verwijderde term houdt zijn naam bezet;
+  - de FQN van een term volgt de naam van zijn parent.
+Alleen de endpoints die de loader in deze tests gebruikt, zijn nagebootst.
+Geen netwerk; alleen standaardbibliotheek.
+"""
+import copy
+import json
+import uuid
+from urllib.parse import unquote
+
+
+class Antwoord:
+    def __init__(self, status_code, body):
+        self.status_code = status_code
+        self._body = body
+        self.text = json.dumps(body, ensure_ascii=False)
+
+    @property
+    def ok(self):
+        return 200 <= self.status_code < 300
+
+    def json(self):
+        return copy.deepcopy(self._body)
+
+
+class FakeOM:
+    """Sessie-achtig object: get/post/patch/delete met base_url, zoals requests.Session."""
+
+    def __init__(self, glossary="GGM_Objecttypen", gebruiker="pipeline"):
+        self.base_url = "http://fake-om"
+        self.glossary = glossary
+        self.gebruiker = gebruiker
+        self.termen = {}          # id -> term
+        self.aanroepen = []       # (methode, pad) voor controles in tests
+
+    # ---------------------------------------------------------------- hulp
+    def _fqn(self, term):
+        if term.get("parent"):
+            ouder = self.termen[term["parent"]["id"]]
+            return f"{self._fqn(ouder)}.{term['name']}"
+        return f"{self.glossary}.{term['name']}"
+
+    def _herbereken_fqn(self):
+        for t in self.termen.values():
+            t["fullyQualifiedName"] = self._fqn(t)
+            if t.get("parent"):
+                ouder = self.termen[t["parent"]["id"]]
+                t["parent"] = {"id": ouder["id"], "type": "glossaryTerm", "name": ouder["name"],
+                               "fullyQualifiedName": ouder["fullyQualifiedName"]}
+
+    def _naam_bezet(self, naam, behalve=None):
+        return any(t["name"].casefold() == naam.casefold() and t["id"] != behalve
+                   for t in self.termen.values())
+
+    def _bestaat_al(self, naam):
+        return Antwoord(400, {"code": 400, "message":
+                              f"A term with the name '{naam}' already exists in '{self.glossary}' glossary."})
+
+    def maak(self, naam, parent_naam=None, ea_id=None, description="", deleted=False, extension=None):
+        """Testopbouw: zet een term direct in de catalogus."""
+        parent = None
+        if parent_naam:
+            ouder = next(t for t in self.termen.values() if t["name"] == parent_naam)
+            parent = {"id": ouder["id"], "type": "glossaryTerm", "name": ouder["name"]}
+        ext = dict(extension or {})
+        if ea_id:
+            ext["ggmEaId"] = ea_id
+        t = {"id": str(uuid.uuid4()), "name": naam, "displayName": naam, "description": description,
+             "parent": parent, "extension": ext, "deleted": deleted, "references": [], "synonyms": [],
+             "relatedTerms": [], "domains": [], "tags": [], "version": 0.1}
+        self.termen[t["id"]] = t
+        self._herbereken_fqn()
+        return t
+
+    def op_naam(self, naam):
+        return next((t for t in self.termen.values() if t["name"] == naam), None)
+
+    # ---------------------------------------------------------------- HTTP
+    def get(self, url, params=None):
+        pad = unquote(url.replace(self.base_url, ""))
+        params = params or {}
+        self.aanroepen.append(("GET", pad))
+        if pad == "/api/v1/users/loggedInUser":
+            return Antwoord(200, {"name": self.gebruiker})
+        if pad == "/api/v1/glossaryTerms":
+            include = params.get("include", "non-deleted")
+            data = [t for t in self.termen.values()
+                    if include == "all" or (include == "deleted") == bool(t["deleted"])]
+            return Antwoord(200, {"data": data, "paging": {"total": len(data)}})
+        if pad.endswith("/versions"):
+            tid = pad.split("/")[-2]
+            t = self.termen.get(tid)
+            if not t:
+                return Antwoord(404, {"message": "not found"})
+            return Antwoord(200, {"versions": [json.dumps({"version": t["version"], "updatedBy": self.gebruiker,
+                                                           "description": t["description"]})]})
+        if pad.startswith("/api/v1/glossaryTerms/name/"):
+            fqn = pad[len("/api/v1/glossaryTerms/name/"):]
+            t = next((t for t in self.termen.values() if t["fullyQualifiedName"] == fqn and not t["deleted"]), None)
+            return Antwoord(200, t) if t else Antwoord(404, {"message": f"glossaryTerm instance for {fqn} not found"})
+        return Antwoord(404, {"message": f"niet nagebootst: GET {pad}"})
+
+    def post(self, url, json=None):
+        pad = url.replace(self.base_url, "")
+        self.aanroepen.append(("POST", pad))
+        if pad != "/api/v1/glossaryTerms":
+            return Antwoord(404, {"message": f"niet nagebootst: POST {pad}"})
+        naam = json["name"]
+        if self._naam_bezet(naam):
+            return self._bestaat_al(naam)
+        parent_naam = json["parent"].split(".")[-1] if json.get("parent") else None
+        t = self.maak(naam, parent_naam=parent_naam, description=json.get("description", ""))
+        return Antwoord(201, t)
+
+    def patch(self, url, data=None, headers=None):
+        pad = url.replace(self.base_url, "")
+        self.aanroepen.append(("PATCH", pad))
+        tid = pad.split("/")[-1]
+        t = self.termen.get(tid)
+        if not t:
+            return Antwoord(404, {"message": "not found"})
+        ops = json.loads(data)
+        nieuw = copy.deepcopy(t)
+        for op in ops:
+            delen = op["path"].strip("/").split("/")
+            if op["op"] == "remove":
+                if len(delen) == 2:
+                    nieuw[delen[0]].pop(delen[1], None)
+                continue
+            if len(delen) == 1:
+                nieuw[delen[0]] = op["value"]
+            else:
+                nieuw.setdefault(delen[0], {})[delen[1]] = op["value"]
+        if nieuw["name"] != t["name"] and self._naam_bezet(nieuw["name"], behalve=tid):
+            return self._bestaat_al(nieuw["name"])
+        nieuw["version"] = round(t["version"] + 0.1, 1)
+        self.termen[tid] = nieuw
+        self._herbereken_fqn()
+        return Antwoord(200, self.termen[tid])

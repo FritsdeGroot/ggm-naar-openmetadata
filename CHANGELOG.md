@@ -102,6 +102,29 @@ en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
 - `data/*/relaties.json` staat in `.gitignore`,
   net als de andere gegenereerde bronbestanden.
 
+### Opgelost
+- **Naamconflict bij een nieuw objecttype (#22).** In de testlading van GGM
+  3.0.0 werden twee nieuwe IMBOR-objecttypen niet aangemaakt, met hun
+  attributen:
+  - *Verkeerslicht*: de oude term (Beheer Openbare Ruimte, vervallen in 3.0.0)
+    was verweesd, maar de naam werd alleen vrijgemaakt als een bestaand element
+    werd hernoemd (#18), niet voor een nieuw element. Nu krijgt een verweesde
+    term die een nieuw element in de weg zit ook " (vervallen)" (attributen
+    gaan mee).
+  - *Geo-object*: OpenMetadata behandelt termnamen hoofdletterongevoelig, de
+    index van de loader niet. "Geo-object" botste met "Geo-Object", dat in 3.0.0
+    "IMGeo-object" heet maar pas later in de run werd hernoemd. De index
+    vergelijkt namen nu hoofdletterongevoelig, en een term die in het GGM al een
+    andere naam heeft, wordt vooraf hernoemd als een ander element zijn naam
+    nodig heeft (runrapport: `hernoemd_via_eaid` met `"vooraf": true`).
+  - Een soft-verwijderde term houdt in OpenMetadata zijn naam bezet. De loader
+    haalt die termen nu ook op en meldt zo'n geval als conflict ("definitief
+    verwijderen of herstellen") in plaats van een 400 bij het aanmaken.
+  Een echt conflict (de bezettende term staat onder die naam in het GGM) blijft
+  een fout, met de reden in `eaid_conflicten`.
+- `tests/`: nagebootste OpenMetadata (`fake_om.py`) en tests voor deze
+  scenario's (`python3 -m unittest discover -s tests -v`).
+
 ### Verwijderd
 - De conceptpagina's in `docs/wiki/` zijn
   verwijderd; de wiki van de repository is leidend.

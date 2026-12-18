@@ -7,13 +7,17 @@ en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-18
+
+Correctie op v1.3.0, gevonden bij de upgrade van de demo naar GGM 3.0.0.
+
 ### Gecorrigeerd
 - `data/v3.0.0/ggm_pad_naar_domain.json`: GGM 3.0.0 heeft **Jeugdbescherming en
   reclassering** als eigen subdomein van Sociaal domein. De regel voor
   `6 Sociaal Domein > Jeugdbescherming en reclassering` verwees nog naar
   Wmo en Jeugd (uit de tijd van 2.5.1), waardoor het nieuwe domein leeg bleef. De
   vier objecttypen (Informering, Leefgebied, Zorgelijke Situatie, Zorgmelding)
-  komen nu in het eigen domein; een herlading verhuist ze.
+  komen nu in het eigen domein.
 
 ### Toegevoegd
 - `ggm_naar_openmetadata_domains.py`: na het aanmaken een controle op subdomeinen
@@ -21,6 +25,9 @@ en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
   blijven leeg). Alleen een melding; nieuwe optie `--mapping`. In GGM 3.0.0 meldt
   hij daarna alleen nog Burgerzaken (Bestuur, Politiek en Ondersteuning), waar het
   GGM geen objecttypen in heeft.
+
+Getest op OpenMetadata 2.1.1 (test-VM en demo, 18-12-2026): de vier objecttypen
+in het eigen domein, 0 fouten; 25 tests.
 
 ## [1.3.0] - 2026-12-18
 
@@ -484,7 +491,8 @@ OpenMetadata Community Edition.
   filteringsverschil is in `extract_ggm.py` (bijv. `DIAGRAM_PREFIX_PATTERN` of
   `clean_naam`) of een verschil in de gebruikte XMI-versie.
 
-[Unreleased]: https://github.com/FritsdeGroot/ggm-naar-openmetadata/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/FritsdeGroot/ggm-naar-openmetadata/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/FritsdeGroot/ggm-naar-openmetadata/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/FritsdeGroot/ggm-naar-openmetadata/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/FritsdeGroot/ggm-naar-openmetadata/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/FritsdeGroot/ggm-naar-openmetadata/compare/v1.0.0...v1.1.0

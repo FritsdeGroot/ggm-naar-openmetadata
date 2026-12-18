@@ -121,14 +121,18 @@ def ensure_custom_properties(session):
 # Termen ophalen en indexeren
 # ==============================================================================
 
-def haal_alle_termen(session, glossary_id, fields=TERM_FIELDS, toon_voortgang=True, paginagrootte=500):
+def haal_alle_termen(session, glossary_id, fields=TERM_FIELDS, toon_voortgang=True, paginagrootte=500,
+                     include=None):
     """Haal ALLE termen van een glossary op, gepagineerd (v1.0.0 haalde er
     maximaal 1000 op, terwijl GGM_Objecttypen er ruim 5.000 bevat).
-    Toont per pagina hoeveel termen al binnen zijn en hoe lang dat duurde."""
+    Toont per pagina hoeveel termen al binnen zijn en hoe lang dat duurde.
+    include: None (standaard: niet verwijderde termen), 'deleted' of 'all'."""
     termen = []
     after = None
     while True:
         params = {"glossary": glossary_id, "limit": paginagrootte, "fields": fields}
+        if include:
+            params["include"] = include
         if after:
             params["after"] = after
         t = time.monotonic()
@@ -181,20 +185,37 @@ def aangevulde_eaid(ea_id):
     return None
 
 
+def naamsleutel(naam):
+    """Vergelijkingsvorm van een termnaam. OpenMetadata behandelt termnamen
+    binnen een glossary hoofdletterongevoelig: 'Geo-object' kon niet worden
+    aangemaakt zolang 'Geo-Object' bestond (issue #22)."""
+    return naam.casefold() if isinstance(naam, str) else naam
+
+
 class TermIndex:
     """Index op bestaande termen: op ggmEaId, op (parentnaam, naam) en op naam
-    (termnamen zijn glossary-breed uniek).
+    (termnamen zijn glossary-breed uniek, hoofdletterongevoelig; de sleutels op
+    naam zijn daarom naamsleutel(...)).
 
     bron_eaids: alle EAID's in de bronbestanden van deze lading (objecttypen en
     attributen). Daarmee is te bepalen of een term verweesd is (EAID niet meer
-    in het GGM) en of zijn naam mag worden vrijgemaakt (issue #18)."""
+    in het GGM) en of zijn naam mag worden vrijgemaakt (issue #18).
 
-    def __init__(self, termen, bron_eaids=None):
+    gewenste_naam: EAID -> termnaam volgens de bron van deze lading. Daarmee kan
+    een term die nog onder een oude naam staat, vooraf worden hernoemd als een
+    nieuw element zijn naam nodig heeft (issue #22).
+
+    Soft-verwijderde termen (voeg_verwijderd_toe) houden in OpenMetadata hun naam
+    bezet; ze tellen alleen mee bij de controle of een naam vrij is."""
+
+    def __init__(self, termen, bron_eaids=None, gewenste_naam=None):
         self.op_eaid = {}
         self.op_naam = {}
         self.op_termnaam = {}
+        self.verwijderd_op_termnaam = {}
         self.dubbele_eaid = []
         self.bron_eaids = set(bron_eaids or ())
+        self.gewenste_naam = dict(gewenste_naam or {})
         for t in termen:
             self.voeg_toe(t)
 
@@ -205,18 +226,47 @@ class TermIndex:
                 self.dubbele_eaid.append((eaid, self.op_eaid[eaid]["fullyQualifiedName"],
                                           term["fullyQualifiedName"]))
             self.op_eaid[eaid] = term
-        self.op_naam[(_parent_naam(term), term["name"])] = term
-        self.op_termnaam[term["name"]] = term
+        self.op_naam[(naamsleutel(_parent_naam(term)), naamsleutel(term["name"]))] = term
+        self.op_termnaam[naamsleutel(term["name"])] = term
 
     def verwijder(self, term):
         eaid = (term.get("extension") or {}).get("ggmEaId")
         if eaid and self.op_eaid.get(eaid, {}).get("id") == term["id"]:
             del self.op_eaid[eaid]
-        key = (_parent_naam(term), term["name"])
+        key = (naamsleutel(_parent_naam(term)), naamsleutel(term["name"]))
         if self.op_naam.get(key, {}).get("id") == term["id"]:
             del self.op_naam[key]
-        if self.op_termnaam.get(term["name"], {}).get("id") == term["id"]:
-            del self.op_termnaam[term["name"]]
+        if self.op_termnaam.get(naamsleutel(term["name"]), {}).get("id") == term["id"]:
+            del self.op_termnaam[naamsleutel(term["name"])]
+
+    def voeg_verwijderd_toe(self, termen):
+        """Soft-verwijderde termen: alleen voor de controle of een naam vrij is."""
+        for t in termen:
+            self.verwijderd_op_termnaam[naamsleutel(t["name"])] = t
+
+    def term_op_naam(self, parent_naam, naam):
+        return self.op_naam.get((naamsleutel(parent_naam), naamsleutel(naam)))
+
+    def term_op_termnaam(self, naam):
+        return self.op_termnaam.get(naamsleutel(naam))
+
+    def verwijderd_met_naam(self, naam):
+        return self.verwijderd_op_termnaam.get(naamsleutel(naam))
+
+    def naam_bezet(self, naam):
+        """Is deze naam in gebruik (ook door een soft-verwijderde term)?"""
+        return self.term_op_termnaam(naam) is not None or self.verwijderd_met_naam(naam) is not None
+
+    def kinderen_van(self, naam):
+        """Termen waarvan de parent deze naam heeft (attributen van een objecttype)."""
+        k = naamsleutel(naam)
+        return [t for (p, _), t in list(self.op_naam.items()) if p == k]
+
+    def gewenste_naam_van(self, ea_id):
+        """Termnaam volgens de bron voor deze EAID (of zijn aangevulde vorm)."""
+        if not ea_id:
+            return None
+        return self.gewenste_naam.get(ea_id) or self.gewenste_naam.get(aangevulde_eaid(ea_id))
 
     def in_bron(self, ea_id):
         """Staat deze EAID (of zijn aangevulde vorm) in de bron van deze lading?"""
@@ -227,13 +277,14 @@ class TermIndex:
         'conflict' | None.
         'eaid_hersteld': de term draagt nog de afgekapte vorm van deze EAID.
         Een naam-match op een term die al een ANDERE EAID draagt telt niet:
-        dan is de naam hergebruikt door een ander GGM-element ('conflict')."""
+        dan is de naam hergebruikt door een ander GGM-element ('conflict').
+        Namen worden hoofdletterongevoelig vergeleken, zoals OpenMetadata doet."""
         if ea_id and ea_id in self.op_eaid:
             return self.op_eaid[ea_id], "eaid"
         oud = afgekapte_eaid(ea_id)
         if oud and oud in self.op_eaid:
             return self.op_eaid[oud], "eaid_hersteld"
-        term = self.op_naam.get((parent_naam, naam))
+        term = self.term_op_naam(parent_naam, naam)
         if term is not None:
             bestaande = (term.get("extension") or {}).get("ggmEaId")
             if ea_id and bestaande and bestaande != ea_id:

@@ -213,11 +213,14 @@ cp data/v3.0.0/ggm_definities.json        data/v3.1.0/
 cp data/v3.0.0/ggm_pad_naar_domain.json   data/v3.1.0/
 cp data/v3.0.0/ggm_naam_disambiguatie.json data/v3.1.0/
 # → controleer naamcollisie-waarschuwingen uit stap 1
-# → controleer ggm_pad_naar_domain.json op nieuwe packagepaden
+# → controleer ggm_pad_naar_domain.json op nieuwe packagepaden, en op paden die
+#   naar een nieuw (sub)domein van het GGM moeten
 # → update ggm_naam_disambiguatie.json voor nieuwe/gewijzigde collisies
 
 # Stap 3 (in het servicewindow, workflow opgeschort): laad alles opnieuw
 python3 ggm_naar_openmetadata_domains.py --versie v3.1.0
+# → let op "LET OP: … domein(en) uit de SKOS zonder regel": bewust leeg, of een
+#   regel in ggm_pad_naar_domain.json toevoegen
 python3 ggm_objecttypen_naar_openmetadata.py --versie v3.1.0 \
   --alle --met-attributen --met-relaties --verweesd deprecated
 # → workflow hervatten; tweede lading: 0 schrijfacties

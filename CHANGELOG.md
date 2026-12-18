@@ -7,10 +7,9 @@ en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
 
 ## [Unreleased]
 
-> Concept voor v1.3.0. Wordt uitgebracht na de officiële release van GGM 3.0.0.
-> De aantallen voor GGM 3.0.0 zijn gemeten met de werkversie van 18-11-2026
-> (`Voorbereidingen-Release-v3.0.0`, c1e974a) en worden bij de release
-> bijgewerkt.
+> Concept voor v1.3.0. De aantallen voor GGM 3.0.0 zijn gemeten met de
+> officiële release (tag `v3.0.0`, 16-12-2026) op OpenMetadata 2.1.1
+> (test-VM, 18-12-2026).
 
 ### Toegevoegd
 - `extract_ggm_qea.py`: extractie uit de EA-repository (`.qea`, een
@@ -171,25 +170,40 @@ en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
   verwijderd; de wiki van de repository is leidend.
 
 ### Gevolgen bij herladen
-- **GGM 3.0.0 na 2.5.1** (test-VM, OpenMetadata 2.1.0; gelijk aan de
-  nagebootste OpenMetadata):
-  - 58 EAID's hersteld;
-  - 4 objecttypen hernoemd (Flexibiliteit, Netwerkcomponent,
-    Bemiddelingsactiviteit, Team (Generiek Jeugd en Wmo)) en 18 attributen;
-  - 7 namen vrijgemaakt (` (vervallen)`);
-  - 30 objecttypen en 127 attributen nieuw;
-  - 4.189 termen inhoudelijk gewijzigd, vooral attributen door de MIM-datatypen
-    (bijv. AN80 → CharacterString);
-  - verweesd: 8 objecttypen en 85 attributen;
-  - relaties: 45 lijnen erbij, 9 vervallen;
+- **GGM 3.0.0 na 2.5.1** (officiële release, test-VM met OpenMetadata 2.1.1,
+  18-12-2026; catalogus zoals na een lading van 2.5.1 met v1.2.0). In de bron
+  staan 1.472 objecttypen en 5.824 attributen; IMBOR 2025 is volledig
+  opgenomen (Model Basis IMBOR: 58 → 563 objecttypen).
+  - 58 EAID's hersteld (IMBOR-klassen met een afgekapte GUID in 2.5.1);
+  - 159 termen hernoemd via de EAID, onder meer Dienstverband →
+    Arbeidsovereenkomst, Overbruggingsobject → Overbrugging, de 34 verplaatste
+    attributen en de zes bestaande termen die door nieuwe naamcollisies een
+    toevoeging krijgen (Contact (Economie), Container (Afval), Gebouw (Bouwen
+    en Wonen), Kunstwerkdeel (RSGB), Object (RGBZ), Tunneldeel (RSGB));
+  - 34 attributen naar een ander objecttype verplaatst (#21);
+  - 13 namen vrijgemaakt (` (vervallen)`), onder meer het oude Verkeerslicht;
+    Geo-Object werd vooraf IMGeo-object, zodat het nieuwe Geo-object kon
+    worden aangemaakt (#22);
+  - 3.833 termen inhoudelijk gewijzigd, vooral attributen door de
+    MIM-datatypen (bijv. AN80 → CharacterString) en bijgewerkte definities;
+  - 378 termen verweesd: 14 vervallen objecttypen met hun attributen, in IMBOR
+    2025 verwijderde attributen, restanten van samengevoegde attributen en de
+    28 rolnamen die alleen de XMI als attribuut gaf. Controle: 364 verweesde
+    attributen − 28 rolnamen = 336, gelijk aan "Attributen −336" in
+    `GGM_Changes.md` van het GGM-team. Met `--verweesd deprecated` op
+    Deprecated gezet, met `--verweesd verwijderen` definitief verwijderd;
+  - relaties: 2.380 lijnen, 1.086 erbij, 50 vervallen;
   - 0 conflicten en 0 fouten; een tweede lading doet 0 schrijfacties.
+  - Duur: 1:30 uur met de goedkeuringsworkflow opgeschort, ongeveer 2:25 uur
+    zonder (gemiddeld 237 tegen 411 ms per aanroep). Een lading zonder
+    wijzigingen duurt ongeveer 2,5 minuut.
 - **Eerste lading met deze versie:** `ggmOmschrijvingHash` wordt op elke term
   gezet (eenmalig één schrijfactie per term). Voor omschrijvingen die afwijken
   van het GGM vraagt de loader eenmalig de versiegeschiedenis op. Op de test-VM
-  (GGM 3.0.0 na 2.5.1): 3.498 omschrijvingen bijgewerkt en ongeveer 3.500 keer
-  de versiegeschiedenis opgevraagd. Drie handmatig aangepaste omschrijvingen
-  bleven staan: twee kwamen in het runrapport (het GGM wijzigde ze), één niet
-  (ongewijzigd in het GGM). Een tweede lading doet 0 schrijfacties.
+  (GGM 3.0.0 na 2.5.1): 3.283 omschrijvingen bijgewerkt en evenzo vaak de
+  versiegeschiedenis opgevraagd. Bij de proef met de werkversie van 3.0.0
+  bleven drie handmatig aangepaste omschrijvingen staan: twee kwamen in het
+  runrapport (het GGM wijzigde ze), één niet (ongewijzigd in het GGM).
 - **Bronwissel alleen** (XMI → `.qea`, GGM 2.5.1, nagebootste OpenMetadata): 209
   objecttypen en 305 attributen inhoudelijk gewijzigd, 28 attribuuttermen
   verweesd (de rolnamen); verder niets. 517 schrijfacties, 0 fouten.
@@ -201,32 +215,44 @@ en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
   values per relatie. Niet zichtbaar in OpenMetadata.
 
 ### Upgraden vanaf 1.2.0
-Maak eerst een back-up, zie de wikipagina *Back-up en restore*.
+Maak eerst een back-up, zie de wikipagina *Back-up en restore*. Laad een nieuwe
+GGM-versie in een **servicewindow**; zie de wikipagina over de upgradeprocedure.
 
 1. Genereer de bronbestanden uit de `.qea`:
    `python3 extract_ggm_qea.py --versie v3.0.0`. `extract_ggm.py` stopt vanaf
    GGM 3.0.0, omdat de XMI kan achterlopen.
 2. De handmatige bestanden voor 3.0.0 staan in `data/v3.0.0/`. Heb je die van
    2.5.1 zelf aangepast, neem je aanpassingen dan over.
-3. Laad de domeinen: `python3 ggm_naar_openmetadata_domains.py --versie v3.0.0`.
-4. Ga na onder welk account de pipeline eerder heeft geladen, bijvoorbeeld in de
+3. Ga na onder welk account de pipeline eerder heeft geladen, bijvoorbeeld in de
    versiegeschiedenis van een GGM-term. Is dat een ander account dan het account
    waarmee je nu laadt, geef het dan op met `--pipeline-accounts`. Anders telt
    elke omschrijving die afwijkt van het GGM als lokale aanpassing en blijft die
    staan. De loader toont bij de start welke accounts hij gebruikt.
-5. Laad de termen:
+4. Begin het servicewindow: voorkom dat gebruikers inloggen, maak een back-up of
+   snapshot en schort in OpenMetadata 2.1 de workflow
+   `GlossaryTermApprovalWorkflow` op (Govern → workflows → menu → Opschorten).
+   Zonder opschorten kunnen verweesde termen niet op Deprecated worden gezet en
+   start elke bijgewerkte term de workflow; heeft de woordenlijst reviewers, dan
+   stopt de lading vooraf.
+5. Laad de domeinen: `python3 ggm_naar_openmetadata_domains.py --versie v3.0.0`.
+6. Laad de termen:
    `python3 ggm_objecttypen_naar_openmetadata.py --versie v3.0.0 --alle
-   --met-attributen --met-relaties` (eventueel met `--pipeline-accounts`).
-6. Beoordeel het runrapport: `omschrijving_lokaal_ggm_gewijzigd` (lokale
-   omschrijving, terwijl het GGM de tekst wijzigde), `verweesd` (niet meer in
-   het GGM) en termen met de toevoeging ` (vervallen)`.
-7. Een tweede lading zonder wijzigingen schrijft niets.
+   --met-attributen --met-relaties --verweesd deprecated` (eventueel met
+   `--pipeline-accounts`). Gebruik `--verweesd verwijderen` alleen in een
+   omgeving zonder lokale gegevens, zoals een demo. Reken op ruim 1,5 uur.
+7. Hervat de workflow en controleer de lading (tweede lading: 0 schrijfacties).
+8. Beoordeel het runrapport: `omschrijving_lokaal_ggm_gewijzigd` (lokale
+   omschrijving, terwijl het GGM de tekst wijzigde), `verplaatst`,
+   `verweesd` en `verweesd_deprecated`/`verweesd_verwijderd`, en termen met de
+   toevoeging ` (vervallen)`.
+9. Beëindig het servicewindow.
 
 Wil je de omschrijvingen houden zoals ze zijn (gedrag van v1.2.0), gebruik dan
 `--omschrijvingen behouden`.
 
-Getest op OpenMetadata 2.1.0 met GGM 2.5.1 en de werkversie van GGM 3.0.0
-(18-11-2026); de wijzigingen uit #16 ook op OpenMetadata 2.0.5.
+Getest op OpenMetadata 2.1.1 met GGM 2.5.1 → 3.0.0 (officiële release),
+`--verweesd deprecated` en `--verweesd verwijderen` (18-12-2026); de
+wijzigingen uit #16 ook op OpenMetadata 2.0.5.
 
 ## [1.2.0] - 2026-10-27
 

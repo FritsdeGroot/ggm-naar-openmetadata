@@ -5,7 +5,10 @@ Bootst het gedrag na dat op OpenMetadata 2.1.1 is vastgesteld (test-VM,
   - een termnaam is uniek binnen de glossary, hoofdletterongevoelig
     ("Geo-object" kan niet worden aangemaakt zolang "Geo-Object" bestaat);
   - een soft-verwijderde term houdt zijn naam bezet;
-  - de FQN van een term volgt de naam van zijn parent.
+  - de FQN van een term volgt de naam van zijn parent;
+  - entityStatus is eigendom van GlossaryTermApprovalWorkflow: zolang die
+    actief is, geeft een directe wijziging 403;
+  - moveAsync verplaatst asynchroon; DELETE met hardDelete/recursive.
 Alleen de endpoints die de loader in deze tests gebruikt, zijn nagebootst.
 Geen netwerk; alleen standaardbibliotheek.
 """
@@ -28,6 +31,10 @@ class Antwoord:
     def json(self):
         return copy.deepcopy(self._body)
 
+    def raise_for_status(self):
+        if not self.ok:
+            raise RuntimeError(f"HTTP {self.status_code}: {self.text}")
+
 
 class FakeOM:
     """Sessie-achtig object: get/post/patch/delete met base_url, zoals requests.Session."""
@@ -40,6 +47,8 @@ class FakeOM:
         self.aanroepen = []       # (methode, pad) voor controles in tests
         self.wachtende_moves = {} # id -> (parent_id, nog te wachten GET's): moveAsync is asynchroon
         self.move_vertraging = 1  # aantal GET's op de term voordat de verplaatsing zichtbaar is
+        self.workflow = "actief"  # "actief", "opgeschort" of None (geen workflow)
+        self.reviewers = []
 
     # ---------------------------------------------------------------- hulp
     def _fqn(self, term):
@@ -75,7 +84,7 @@ class FakeOM:
             ext["ggmEaId"] = ea_id
         t = {"id": str(uuid.uuid4()), "name": naam, "displayName": naam, "description": description,
              "parent": parent, "extension": ext, "deleted": deleted, "references": [], "synonyms": [],
-             "relatedTerms": [], "domains": [], "tags": [], "version": 0.1}
+             "relatedTerms": [], "domains": [], "tags": [], "version": 0.1, "entityStatus": "Approved"}
         self.termen[t["id"]] = t
         self._herbereken_fqn()
         return t
@@ -90,6 +99,15 @@ class FakeOM:
         self.aanroepen.append(("GET", pad))
         if pad == "/api/v1/users/loggedInUser":
             return Antwoord(200, {"name": self.gebruiker})
+        if pad.startswith("/api/v1/governance/workflowDefinitions/name/"):
+            if self.workflow is None:
+                return Antwoord(404, {"message": "workflow not found"})
+            return Antwoord(200, {"name": pad.split("/")[-1], "deployed": True,
+                                  "suspended": self.workflow == "opgeschort"})
+        if pad.startswith("/api/v1/glossaries/name/"):
+            return Antwoord(200, {"id": f"glossary-{self.glossary}", "name": self.glossary,
+                                  "fullyQualifiedName": self.glossary,
+                                  "reviewers": [{"name": r} for r in self.reviewers]})
         if pad == "/api/v1/glossaryTerms":
             include = params.get("include", "non-deleted")
             data = [t for t in self.termen.values()
@@ -156,6 +174,11 @@ class FakeOM:
         if not t:
             return Antwoord(404, {"message": "not found"})
         ops = json.loads(data)
+        if self.workflow == "actief" and any(o["path"] == "/entityStatus" for o in ops):
+            return Antwoord(403, {"code": 403, "message": (
+                f"The lifecycle stage of glossaryTerm '{t['fullyQualifiedName']}' is managed by the workflow "
+                "'GlossaryTermApprovalWorkflow' and changes only through it. Use its approval tasks, or suspend "
+                "the workflow to change the stage directly.")})
         nieuw = copy.deepcopy(t)
         for op in ops:
             delen = op["path"].strip("/").split("/")
@@ -173,3 +196,20 @@ class FakeOM:
         self.termen[tid] = nieuw
         self._herbereken_fqn()
         return Antwoord(200, self.termen[tid])
+
+    def delete(self, url, params=None):
+        pad = url.replace(self.base_url, "")
+        params = params or {}
+        self.aanroepen.append(("DELETE", pad))
+        tid = pad.split("/")[-1]
+        if tid not in self.termen:
+            return Antwoord(404, {"message": "not found"})
+        kinderen = [k for k in self.termen.values() if (k.get("parent") or {}).get("id") == tid]
+        if kinderen and params.get("recursive") != "true":
+            return Antwoord(400, {"message": "Entity has children; use recursive=true"})
+        for t_id in [k["id"] for k in kinderen] + [tid]:
+            if params.get("hardDelete") == "true":
+                del self.termen[t_id]
+            else:
+                self.termen[t_id]["deleted"] = True
+        return Antwoord(200, {"id": tid})

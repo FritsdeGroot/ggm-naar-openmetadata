@@ -48,6 +48,30 @@ en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
   versiegeschiedenis (wie zette de omschrijving het laatst: een pipeline-account
   of iemand anders; `--pipeline-accounts`).
 
+- **Verweesde termen afhandelen (`--verweesd`, #23).** Een term waarvan de
+  `ggmEaId` niet meer in het GGM staat, bleef tot nu toe als gewone term staan
+  (bij GGM 3.0.0: 378, onder meer in IMBOR 2025 verwijderde attributen). Nieuwe
+  optie, alleen bij `--alle`:
+  - `deprecated` (standaard): `entityStatus` Deprecated. De term blijft met zijn
+    aanvullingen en classificaties, is in de UI en de zoekresultaten als
+    vervallen te herkennen en kan niet meer nieuw aan een asset worden
+    gekoppeld;
+  - `verwijderen`: definitief verwijderen (hard delete, met attributen), voor
+    een omgeving zonder lokale gegevens zoals een demo. Een objecttype met een
+    attribuut dat nog in het GGM staat, blijft staan (melding);
+  - `laten`: alleen melden (gedrag t/m v1.2.0).
+  Runrapport: `verweesd_deprecated`, `verweesd_al_deprecated`,
+  `verweesd_verwijderd`, `verweesd_niet_gemarkeerd`, `verweesd_niet_verwijderd`.
+- **Controle op de goedkeuringsworkflow (OpenMetadata 2.1).** De loader meldt de
+  stand van `GlossaryTermApprovalWorkflow` en de reviewers van de woordenlijst.
+  In OpenMetadata 2.1 is de lifecycle-status van een term eigendom van die
+  workflow: Deprecated zetten kan alleen met de workflow opgeschort (anders
+  403). Bovendien start elke bijgewerkte term de workflow; met reviewers wordt
+  dat per term een goedkeuringstaak (bij GGM 3.0.0 ruim 3.000). Heeft de
+  woordenlijst reviewers en is de workflow actief, dan stopt de lading vooraf,
+  tenzij `--workflow-actief-toestaan`. Laad een nieuwe GGM-versie daarom in een
+  servicewindow met de workflow opgeschort (zie de wiki, upgradeprocedure).
+
 ### Gewijzigd
 - **Standaardgedrag omschrijvingen.** Tot en met v1.2.0 bleef de omschrijving
   van een bestaande term zonder `--forceer-omschrijving` ongewijzigd, ook als het

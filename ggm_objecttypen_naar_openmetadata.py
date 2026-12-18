@@ -43,6 +43,9 @@ from om_ggm_metadata import (
 from om_ggm_relaties import (
     ensure_relatie_properties, synchroniseer_relaties, relaties_tekst,
 )
+from om_ggm_verweesd import (
+    VERWEESD_STANDEN, WORKFLOW_NAAM, workflow_status, glossary_reviewers, verweesde_termen, verwerk_verweesd,
+)
 
 
 GLOSSARY_NAME = "GGM_Objecttypen"
@@ -957,11 +960,12 @@ def schrijf_runrapport(rapport, index, versie, alle_domeinen):
                   (tot en met v1.2.0 telden die als verweesd, issue #18)."""
     gezien = rapport.pop("_geziene_eaids")
     verwacht = rapport.pop("_verwachte_eaids", set())
-    rapport["verweesd"] = sorted(
-        [{"ea_id": eaid, "fqn": t.get("fullyQualifiedName")}
-         for eaid, t in index.op_eaid.items() if not index.in_bron(eaid)],
-        key=lambda x: x["fqn"] or "",
-    )
+    if "verweesd" not in rapport:
+        rapport["verweesd"] = sorted(
+            [{"ea_id": eaid, "fqn": t.get("fullyQualifiedName")}
+             for eaid, t in index.op_eaid.items() if not index.in_bron(eaid)],
+            key=lambda x: x["fqn"] or "",
+        )
     rapport["niet_verwerkt"] = sorted(verwacht - gezien)
     rapport["afgerond"] = datetime.now().isoformat(timespec="seconds")
     map_ = os.path.join("data", versie) if versie else "."
@@ -984,6 +988,12 @@ def schrijf_runrapport(rapport, index, versie, alle_domeinen):
           f"{len(rapport['omschrijving_lokaal_behouden'])} lokaal aangepast behouden, "
           f"{len(rapport['omschrijving_lokaal_overschreven'])} lokaal aangepast overschreven"
           f"{', ' + str(rapport['omschrijving_historie_opgevraagd']) + ' keer versiegeschiedenis opgevraagd' if rapport.get('omschrijving_historie_opgevraagd') else ''}")
+    if rapport.get("verweesd_stand") and rapport["verweesd_stand"] != "laten":
+        print(f"  Verweesd (--verweesd {rapport['verweesd_stand']}): "
+              f"{len(rapport.get('verweesd_deprecated', []))} Deprecated, "
+              f"{len(rapport.get('verweesd_verwijderd', []))} keer verwijderd, "
+              f"{len(rapport.get('verweesd_niet_gemarkeerd', [])) + len(rapport.get('verweesd_niet_verwijderd', []))}"
+              f" niet afgehandeld")
     print(f"  {len(rapport['fouten'])} fouten, {n_overgeslagen} attributen overgeslagen, "
           f"{len(rapport['niet_verwerkt'])} niet verwerkt")
     if rapport["fouten"]:
@@ -1052,6 +1062,14 @@ Voorbeelden:
                         help="Kommagescheiden accounts waarmee de pipeline eerder heeft geladen, naast het account "
                              "van deze sessie (bijv. admin). Alleen nodig voor de eerste lading met v1.3.0: een "
                              "omschrijving die door een ander account is gezet, telt als lokale aanpassing")
+    parser.add_argument("--verweesd", choices=VERWEESD_STANDEN, default="deprecated",
+                        help="Termen waarvan de EAID niet meer in het GGM staat: 'deprecated' (standaard) zet ze op "
+                             "Deprecated; 'verwijderen' verwijdert ze definitief (bedoeld voor een demo zonder "
+                             "lokale gegevens); 'laten' meldt ze alleen. Alleen bij --alle. In OpenMetadata 2.1 "
+                             f"kan Deprecated alleen met de workflow {WORKFLOW_NAAM} opgeschort (servicewindow)")
+    parser.add_argument("--workflow-actief-toestaan", action="store_true",
+                        help=f"Toch laden als de woordenlijst reviewers heeft en {WORKFLOW_NAAM} actief is. Elke "
+                             "bijgewerkte term wordt dan een goedkeuringstaak; normaal stopt de lading vooraf")
     parser.add_argument("--domein", help="Naam van het te laden hoofddomein (exact zoals in ggm_objecttypen.json)")
     parser.add_argument("--alle", action="store_true", help="Laad alle hoofddomeinen")
     parser.add_argument("--list", action="store_true", help="Toon beschikbare hoofddomeinen en stop")
@@ -1134,6 +1152,21 @@ Voorbeelden:
     glossary_fqn = glossary["fullyQualifiedName"]
     glossary_id = glossary["id"]
     print(f"Glossary FQN: {glossary_fqn}")
+
+    # Goedkeuringsworkflow (OpenMetadata 2.1, issue #23)
+    workflow = workflow_status(session)
+    reviewers = glossary_reviewers(session, GLOSSARY_NAME)
+    print(f"Workflow {WORKFLOW_NAAM}: {workflow}. Reviewers op {GLOSSARY_NAME}: "
+          f"{', '.join(reviewers) if reviewers else 'geen'}.")
+    if workflow == "actief" and reviewers and not args.workflow_actief_toestaan:
+        sys.exit(f"\nGESTOPT: de woordenlijst heeft reviewers en {WORKFLOW_NAAM} is actief. Elke term die deze\n"
+                 f"lading bijwerkt, wordt dan een goedkeuringstaak (bij GGM 3.0.0 ruim 3.000). Laad in een\n"
+                 f"servicewindow met de workflow opgeschort (Govern -> workflows -> Suspend), of gebruik\n"
+                 f"--workflow-actief-toestaan als dat de bedoeling is.")
+    if workflow == "actief" and args.verweesd == "deprecated" and args.alle:
+        print(f"  LET OP: verweesde termen kunnen niet op Deprecated worden gezet zolang {WORKFLOW_NAAM}\n"
+              f"  actief is; ze worden alleen gemeld. Zie de upgradeprocedure (servicewindow).")
+    print()
 
     tag_fqns = ensure_hoofddomein_tags(session, hoofddomeinen)
     print(f"Classification '{CLASSIFICATION_NAME}' met {len(tag_fqns)} hoofddomein-tags klaar.\n")
@@ -1369,6 +1402,17 @@ Voorbeelden:
             print()
 
     if rapport is not None:
+        rapport["verweesd"] = sorted(
+            [{"ea_id": (t.get("extension") or {}).get("ggmEaId"), "fqn": t.get("fullyQualifiedName")}
+             for t in verweesde_termen(index)], key=lambda x: x["fqn"] or "")
+        rapport["verweesd_stand"] = args.verweesd
+        if args.alle:
+            voortgang.fase("Verweesde termen")
+            print(f"Verweesde termen (--verweesd {args.verweesd}): "
+                  f"{verwerk_verweesd(session, index, args.verweesd, workflow, rapport)}\n")
+        elif rapport["verweesd"] and args.verweesd != "laten":
+            print(f"Verweesde termen: {len(rapport['verweesd'])}; geen actie, want niet alle domeinen zijn geladen "
+                  f"(--verweesd werkt alleen bij --alle).\n")
         voortgang.fase("Runrapport")
         rapport["omschrijving_historie_opgevraagd"] = beleid.historie_opgevraagd
         schrijf_runrapport(rapport, index, v, alle_domeinen=bool(args.alle))

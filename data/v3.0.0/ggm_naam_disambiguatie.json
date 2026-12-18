@@ -135,5 +135,22 @@
   "[\"Verblijfstitel\", [\"99 Kern\", \"RSGBPlus\", \"RSGB Model\", \"Model Kern RSGB\"]]": "Verblijfstitel (RSGB - Kern)",
   "[\"Verblijfstitel\", [\"99 Kern\", \"RSGBPlus\", \"RSGB Model\", \"Referentielijsten\"]]": "Verblijfstitel (RSGB - Referentielijsten)",
   "[\"Team\", [\"6 Sociaal Domein\", \"Generiek Jeugd en Wmo\", \"Model Jeugd en Wmo Generiek\"]]": "Team (Generiek Jeugd en Wmo)",
-  "[\"Team\", [\"9 Interne Organisatie\", \"Samenwerkomgeving\", \"Model Samenwerkomgeving\"]]": "Team (Samenwerkomgeving)"
+  "[\"Team\", [\"9 Interne Organisatie\", \"Samenwerkomgeving\", \"Model Samenwerkomgeving\"]]": "Team (Samenwerkomgeving)",
+  "[\"Contact\", [\"3 Economie\", \"Model Economie\"]]": "Contact (Economie)",
+  "[\"Contact\", [\"8 Volkshuisvesting, Leefomgeving en Stedelijke Vernieuwing\", \"Beheer Openbare Ruimte\", \"Model Basis IMBOR\", \"Model IMBOR\"]]": "Contact (IMBOR)",
+  "[\"Container\", [\"7 Volksgezondheid en Milieu\", \"Afval\", \"Model Afval\"]]": "Container (Afval)",
+  "[\"Container\", [\"8 Volkshuisvesting, Leefomgeving en Stedelijke Vernieuwing\", \"Beheer Openbare Ruimte\", \"Model Basis IMBOR\", \"Model IMBOR\"]]": "Container (IMBOR)",
+  "[\"Gebouw\", [\"8 Volkshuisvesting, Leefomgeving en Stedelijke Vernieuwing\", \"Bouwen en Wonen\", \"Model Wonen\"]]": "Gebouw (Bouwen en Wonen)",
+  "[\"Gebouw\", [\"8 Volkshuisvesting, Leefomgeving en Stedelijke Vernieuwing\", \"Beheer Openbare Ruimte\", \"Model Basis IMBOR\", \"Model IMBOR\"]]": "Gebouw (IMBOR)",
+  "[\"Kunstwerkdeel\", [\"99 Kern\", \"RSGBPlus\", \"RSGB Model\", \"Model Kern RSGB\"]]": "Kunstwerkdeel (RSGB)",
+  "[\"Kunstwerkdeel\", [\"8 Volkshuisvesting, Leefomgeving en Stedelijke Vernieuwing\", \"Beheer Openbare Ruimte\", \"Model Basis IMBOR\", \"Model IMBOR\"]]": "Kunstwerkdeel (IMBOR)",
+  "[\"Nummeraanduiding\", [\"8 Volkshuisvesting, Leefomgeving en Stedelijke Vernieuwing\", \"Beheer Openbare Ruimte\", \"Model Basis IMBOR\", \"Model IMBOR\"]]": "Nummeraanduiding (IMBOR)",
+  "[\"Object\", [\"99 Kern\", \"RGBZPlus\", \"Model RGBZ\", \"Model Kern RGBZ\"]]": "Object (RGBZ)",
+  "[\"Object\", [\"8 Volkshuisvesting, Leefomgeving en Stedelijke Vernieuwing\", \"Beheer Openbare Ruimte\", \"Model Basis IMBOR\", \"Model IMBOR\"]]": "Object (IMBOR)",
+  "[\"Project\", [\"8 Volkshuisvesting, Leefomgeving en Stedelijke Vernieuwing\", \"Beheer Openbare Ruimte\", \"Model Basis IMBOR\", \"Model IMBOR\"]]": "Project (IMBOR)",
+  "[\"Rooster\", [\"5 Sport, Cultuur en Recreatie\", \"Sport\", \"Model Sport\"]]": "Rooster (Sport)",
+  "[\"Rooster\", [\"8 Volkshuisvesting, Leefomgeving en Stedelijke Vernieuwing\", \"Beheer Openbare Ruimte\", \"Model Basis IMBOR\", \"Model IMBOR\"]]": "Rooster (IMBOR)",
+  "[\"Tunneldeel\", [\"99 Kern\", \"RSGBPlus\", \"RSGB Model\", \"Model Kern RSGB\"]]": "Tunneldeel (RSGB)",
+  "[\"Tunneldeel\", [\"8 Volkshuisvesting, Leefomgeving en Stedelijke Vernieuwing\", \"Beheer Openbare Ruimte\", \"Model Basis IMBOR\", \"Model IMBOR\"]]": "Tunneldeel (IMBOR)",
+  "[\"Verblijfsobject\", [\"8 Volkshuisvesting, Leefomgeving en Stedelijke Vernieuwing\", \"Beheer Openbare Ruimte\", \"Model Basis IMBOR\", \"Model IMBOR\"]]": "Verblijfsobject (IMBOR)"
 }

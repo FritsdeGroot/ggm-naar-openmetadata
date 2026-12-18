@@ -7,6 +7,21 @@ en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
 
 ## [Unreleased]
 
+### Gecorrigeerd
+- `data/v3.0.0/ggm_pad_naar_domain.json`: GGM 3.0.0 heeft **Jeugdbescherming en
+  reclassering** als eigen subdomein van Sociaal domein. De regel voor
+  `6 Sociaal Domein > Jeugdbescherming en reclassering` verwees nog naar
+  Wmo en Jeugd (uit de tijd van 2.5.1), waardoor het nieuwe domein leeg bleef. De
+  vier objecttypen (Informering, Leefgebied, Zorgelijke Situatie, Zorgmelding)
+  komen nu in het eigen domein; een herlading verhuist ze.
+
+### Toegevoegd
+- `ggm_naar_openmetadata_domains.py`: na het aanmaken een controle op subdomeinen
+  uit de SKOS waar geen regel in `ggm_pad_naar_domain.json` naar verwijst (die
+  blijven leeg). Alleen een melding; nieuwe optie `--mapping`. In GGM 3.0.0 meldt
+  hij daarna alleen nog Burgerzaken (Bestuur, Politiek en Ondersteuning), waar het
+  GGM geen objecttypen in heeft.
+
 ## [1.3.0] - 2026-12-18
 
 Voor de officiële release van GGM 3.0.0 (tag `v3.0.0`, 16-12-2026). De aantallen

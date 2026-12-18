@@ -84,6 +84,7 @@ def catalogus_251():
     om = FakeOMVolledig()
     om.maak("Geo-Object", ea_id="EAID_GEO_BOR")
     om.maak("Geo-Object geometrie", parent_naam="Geo-Object", ea_id="EAID_GEO_BOR_A")
+    om.maak("Geo-Object oudVeld", parent_naam="Geo-Object", ea_id="EAID_GEO_BOR_OUD")   # verweesd in 3.0.0
     om.maak("Installatie", ea_id="EAID_INST")
     om.maak("Pomp", ea_id="EAID_POMP")
     om.maak("Pomp model", parent_naam="Pomp", ea_id="EAID_MODEL")
@@ -146,7 +147,7 @@ class RookproefTest(unittest.TestCase):
                      "Verkeerslicht (vervallen) lensdiameter"):
             self.assertIsNone(om.op_naam(naam), naam)
         self.assertIsNotNone(om.op_naam("Lokale term"))
-        self.assertEqual(len(rapport["verweesd"]), 4)
+        self.assertEqual(len(rapport["verweesd"]), 5)
 
         # Tweede lading: niets te doen
         om.aanroepen.clear()
@@ -161,10 +162,21 @@ class RookproefTest(unittest.TestCase):
         om.workflow = "opgeschort"
         rapport, uitvoer = draai(om, self.tmp.name)            # standaard: --verweesd deprecated
         self.assertEqual(rapport["fouten"], [], uitvoer)
-        self.assertEqual(len(rapport["verweesd_deprecated"]), 4)
+        self.assertEqual(len(rapport["verweesd_deprecated"]), 5)
         self.assertEqual(om.op_naam("Vordering")["entityStatus"], "Deprecated")
         self.assertEqual(om.op_naam("Verkeerslicht (vervallen)")["entityStatus"], "Deprecated")
         self.assertEqual(om.op_naam("Installatie modelnaam")["entityStatus"], "Approved")
+
+        # Tweede lading na het servicewindow (workflow weer actief): niets schrijven.
+        # Verweesde attributen van een hernoemd objecttype (Geo-Object -> IMGeo-object)
+        # mogen niet door de correctie-pass 'oude stijl' worden hernoemd; dat zou in
+        # OpenMetadata 2.1 via de workflow hun status terugzetten naar Approved.
+        om.workflow = "actief"
+        om.aanroepen.clear()
+        rapport2, uitvoer2 = draai(om, self.tmp.name)
+        self.assertEqual([a for a in om.aanroepen if a[0] in SCHRIJVEN], [], uitvoer2)
+        self.assertEqual(rapport2["verweesd_niet_gemarkeerd"], [])
+        self.assertIsNotNone(om.op_naam("Geo-Object oudVeld"))
 
     def test_workflow_actief_met_reviewers_stopt_vooraf(self):
         om = catalogus_251()
@@ -178,7 +190,7 @@ class RookproefTest(unittest.TestCase):
         om = catalogus_251()
         rapport, uitvoer = draai(om, self.tmp.name)
         self.assertEqual(rapport["fouten"], [], uitvoer)
-        self.assertEqual(len(rapport["verweesd_niet_gemarkeerd"]), 4)
+        self.assertEqual(len(rapport["verweesd_niet_gemarkeerd"]), 5)
         self.assertIn("NIET op Deprecated", uitvoer)
         self.assertEqual(om.op_naam("Vordering")["entityStatus"], "Approved")
 

@@ -904,6 +904,11 @@ def rename_old_style_attribute_terms(session, glossary_id, terms_by_name):
     """Eenmalige correctie: child-terms die zijn aangemaakt vóór de invoering van de
     '<Objecttype> <Attribuut>'-naamgeving (toen attribuutnamen nog kaal waren, bv.
     'naam' onder 'Raadslid') worden hernoemd naar '<Objecttype> <Attribuut>'.
+    Termen met een ggmEaId worden overgeslagen: hun naam volgt via de EAID het GGM,
+    en een verweesd attribuut onder een hernoemd objecttype (bijv. 'Overbruggingsobject
+    aanleghoogte' onder 'Overbrugging') moet ongemoeid blijven. Hernoemen zou in
+    OpenMetadata 2.1 bovendien via de goedkeuringsworkflow de status Deprecated
+    terugzetten naar Approved (testlading GGM 3.0.0, 18-12-2026).
     Retourneert het aantal hernoemingen."""
     n_renamed = 0
     # Itereer over een snapshot van de items, want terms_by_name wijzigt tijdens het renamen
@@ -911,6 +916,8 @@ def rename_old_style_attribute_terms(session, glossary_id, terms_by_name):
         parent = term.get("parent")
         if not parent:
             continue
+        if (term.get("extension") or {}).get("ggmEaId"):
+            continue  # EAID-tijdperk: naam wordt via de EAID bepaald
         parent_name = parent.get("name")
         if name.startswith(f"{parent_name} "):
             continue  # al in nieuwe stijl

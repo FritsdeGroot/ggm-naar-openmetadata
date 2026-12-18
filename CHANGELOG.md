@@ -60,6 +60,11 @@ en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
     een omgeving zonder lokale gegevens zoals een demo. Een objecttype met een
     attribuut dat nog in het GGM staat, blijft staan (melding);
   - `laten`: alleen melden (gedrag t/m v1.2.0).
+  De correctie voor attribuutnamen in "oude stijl" (van vóór v1.1) slaat termen
+  met een `ggmEaId` voortaan over. Anders hernoemde een volgende lading de
+  verweesde attributen van een hernoemd objecttype (bijv. "Overbruggingsobject
+  aanleghoogte" onder Overbrugging), en zette de workflow hun status terug naar
+  Approved.
   Runrapport: `verweesd_deprecated`, `verweesd_al_deprecated`,
   `verweesd_verwijderd`, `verweesd_niet_gemarkeerd`, `verweesd_niet_verwijderd`.
 - **Controle op de goedkeuringsworkflow (OpenMetadata 2.1).** De loader meldt de

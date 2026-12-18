@@ -122,6 +122,18 @@ en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
     verwijderen of herstellen") in plaats van een 400 bij het aanmaken.
   Een echt conflict (de bezettende term staat onder die naam in het GGM) blijft
   een fout, met de reden in `eaid_conflicten`.
+- **Attribuut naar een ander objecttype verplaatst (#21).** In GGM 3.0.0 zijn
+  34 attributen met behoud van hun EAID naar een ander objecttype verplaatst,
+  vooral binnen de hiërarchie van IMBOR 2025 (bijv. Pomp model → Installatie
+  modelnaam, Beheerobject jaarVanAanleg → FysiekObject aanlegjaar) en in HR
+  (Dienstverband → Aanstellingscontract). Tot nu toe meldde de loader een fout
+  en liet het attribuut onder het oude objecttype staan. Nu verplaatst hij de
+  term met `PUT /api/v1/glossaryTerms/{id}/moveAsync`, wacht tot OpenMetadata
+  de verplaatsing heeft doorgevoerd (asynchroon; `VERPLAATS_TIMEOUT` 120 s) en
+  hernoemt hem daarna via de EAID. Id, `ggmEaId`, versiegeschiedenis en lokale
+  aanvullingen blijven behouden (getest op OpenMetadata 2.1.1). Runrapport:
+  `verplaatst` (van/naar) en `verplaatsen_mislukt` (met reden); alleen een
+  mislukte verplaatsing telt als fout.
 - `tests/`: nagebootste OpenMetadata (`fake_om.py`) en tests voor deze
   scenario's (`python3 -m unittest discover -s tests -v`).
 

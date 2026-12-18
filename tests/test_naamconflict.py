@@ -30,7 +30,7 @@ def nieuw_rapport():
             "hernoemen_mislukt": [], "naam_vrijgemaakt": [], "verplaatst": [], "fouten": [],
             "attributen_overgeslagen": [], "omschrijvingen": "ggm-volgen", "omschrijving_bijgewerkt": [],
             "omschrijving_lokaal_ggm_gewijzigd": [], "omschrijving_lokaal_behouden": [],
-            "omschrijving_lokaal_overschreven": [], "_geziene_eaids": set()}
+            "omschrijving_lokaal_overschreven": [], "verplaatsen_mislukt": [], "_geziene_eaids": set()}
 
 
 def index_voor(om, bron):

@@ -30,6 +30,7 @@ import sys
 import os
 import json
 import argparse
+import time
 from datetime import datetime
 import requests
 
@@ -424,11 +425,20 @@ def zoek_bestaande_term(session, index, ggm_item, parent_naam, gewenste_naam, ow
     if via_eaid and verwachte_parent_id:
         huidige_parent = (term.get("parent") or {}).get("id")
         if huidige_parent and huidige_parent != verwachte_parent_id:
+            # Issue #21: het attribuut staat in het GGM (zelfde EAID) onder een
+            # ander objecttype. Verplaatsen met behoud van id, geschiedenis en
+            # lokale aanvullingen; het hernoemen volgt hieronder via de EAID.
+            van_fqn = term.get("fullyQualifiedName")
+            term, fout = verplaats_term(session, index, term, verwachte_parent_id, parent_naam,
+                                        own_fqn.rsplit(".", 1)[0])
+            if fout:
+                if rapport is not None:
+                    rapport["verplaatsen_mislukt"].append({"ea_id": ea_id, "fqn_openmetadata": van_fqn,
+                                                           "verwacht_fqn": own_fqn, "reden": fout})
+                return None, f"FOUT bij verplaatsen '{van_fqn}' naar '{parent_naam}': {fout}"
             if rapport is not None:
-                rapport["verplaatst"].append({"ea_id": ea_id, "fqn_openmetadata": term.get("fullyQualifiedName"),
-                                              "verwacht_fqn": own_fqn})
-            return None, ("FOUT: attribuut is in het GGM naar een ander objecttype verplaatst; "
-                          "handmatig beoordelen (zie runrapport)")
+                rapport["verplaatst"].append({"ea_id": ea_id, "van": van_fqn, "naar": own_fqn})
+            suffix += f" + verplaatst (was '{van_fqn}')"
 
     if via_eaid and term["name"] != gewenste_naam:
         oude_naam = term["name"]
@@ -520,6 +530,41 @@ def hernoem_vooraf(session, index, term, doel, rapport):
     if rapport is not None:
         rapport["hernoemd_via_eaid"].append({"ea_id": ea_id, "van": oude, "naar": doel, "vooraf": True})
     return None
+
+
+# Wachten op moveAsync (issue #21): OpenMetadata verplaatst een term
+# asynchroon en geeft direct een jobId terug.
+VERPLAATS_TIMEOUT = 120   # seconden
+VERPLAATS_INTERVAL = 1.0  # seconden tussen controles
+
+
+def verplaats_term(session, index, term, nieuwe_parent_id, nieuwe_parent_naam, nieuwe_parent_fqn):
+    """Verplaats een term naar een andere parent met PUT .../moveAsync en wacht
+    tot OpenMetadata de verplaatsing heeft doorgevoerd (proef 17-12-2026, OM
+    2.1.1: id, ggmEaId en versiegeschiedenis blijven behouden).
+    Retourneert (term, None) bij succes, anders (term, reden)."""
+    r = session.put(
+        f"{session.base_url}/api/v1/glossaryTerms/{term['id']}/moveAsync",
+        data=json.dumps({"parent": {"id": nieuwe_parent_id, "type": "glossaryTerm"}}),
+        headers={"Content-Type": "application/json"},
+    )
+    if not r.ok:
+        return term, f"moveAsync {r.status_code}: {r.text[:300]}"
+    job = (r.json() or {}).get("jobId") if r.text else None
+    einde = time.monotonic() + VERPLAATS_TIMEOUT
+    while True:
+        g = session.get(f"{session.base_url}/api/v1/glossaryTerms/{term['id']}", params={"fields": "parent"})
+        if g.ok and ((g.json().get("parent") or {}).get("id") == nieuwe_parent_id):
+            break
+        if time.monotonic() >= einde:
+            return term, f"verplaatsing niet doorgevoerd binnen {VERPLAATS_TIMEOUT} s (jobId {job})"
+        time.sleep(VERPLAATS_INTERVAL)
+    index.verwijder(term)
+    term = dict(term, parent={"id": nieuwe_parent_id, "type": "glossaryTerm", "name": nieuwe_parent_naam,
+                              "fullyQualifiedName": nieuwe_parent_fqn},
+                fullyQualifiedName=f"{nieuwe_parent_fqn}.{term['name']}")
+    index.voeg_toe(term)
+    return term, None
 
 
 VERVALLEN = " (vervallen)"
@@ -931,7 +976,9 @@ def schrijf_runrapport(rapport, index, versie, alle_domeinen):
           f"{len(rapport['inhoud_gewijzigd'])} inhoudelijk gewijzigd, "
           f"{len(rapport['naam_vrijgemaakt'])} naam vrijgemaakt, "
           f"{len(rapport['eaid_conflicten'])} conflicten, "
-          f"{len(rapport['verplaatst'])} verplaatst, {len(rapport['verweesd'])} verweesd")
+          f"{len(rapport['verplaatst'])} verplaatst"
+          + (f" ({len(rapport['verplaatsen_mislukt'])} mislukt)" if rapport.get("verplaatsen_mislukt") else "")
+          + f", {len(rapport['verweesd'])} verweesd")
     print(f"  Omschrijvingen ({rapport['omschrijvingen']}): {len(rapport['omschrijving_bijgewerkt'])} bijgewerkt, "
           f"{len(rapport['omschrijving_lokaal_ggm_gewijzigd'])} lokaal aangepast en GGM gewijzigd (te beoordelen), "
           f"{len(rapport['omschrijving_lokaal_behouden'])} lokaal aangepast behouden, "
@@ -1210,7 +1257,7 @@ Voorbeelden:
             "release": release,
             "gestart": datetime.now().isoformat(timespec="seconds"),
             "hernoemd_via_eaid": [], "eaid_hersteld": [], "inhoud_gewijzigd": [], "eaid_conflicten": [],
-            "hernoemen_mislukt": [], "naam_vrijgemaakt": [], "verplaatst": [],
+            "hernoemen_mislukt": [], "naam_vrijgemaakt": [], "verplaatst": [], "verplaatsen_mislukt": [],
             "fouten": [], "attributen_overgeslagen": [],
             "omschrijvingen": beleid.modus,
             "omschrijving_bijgewerkt": [], "omschrijving_lokaal_ggm_gewijzigd": [],

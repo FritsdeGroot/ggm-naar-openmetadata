@@ -38,6 +38,8 @@ class FakeOM:
         self.gebruiker = gebruiker
         self.termen = {}          # id -> term
         self.aanroepen = []       # (methode, pad) voor controles in tests
+        self.wachtende_moves = {} # id -> (parent_id, nog te wachten GET's): moveAsync is asynchroon
+        self.move_vertraging = 1  # aantal GET's op de term voordat de verplaatsing zichtbaar is
 
     # ---------------------------------------------------------------- hulp
     def _fqn(self, term):
@@ -100,6 +102,19 @@ class FakeOM:
                 return Antwoord(404, {"message": "not found"})
             return Antwoord(200, {"versions": [json.dumps({"version": t["version"], "updatedBy": self.gebruiker,
                                                            "description": t["description"]})]})
+        if pad.startswith("/api/v1/glossaryTerms/") and pad.count("/") == 4:
+            tid = pad.split("/")[-1]
+            if tid in self.wachtende_moves:
+                parent_id, n = self.wachtende_moves[tid]
+                if n <= 0:
+                    del self.wachtende_moves[tid]
+                    self.termen[tid]["parent"] = {"id": parent_id}
+                    self.termen[tid]["version"] = round(self.termen[tid]["version"] + 0.1, 1)
+                    self._herbereken_fqn()
+                else:
+                    self.wachtende_moves[tid] = (parent_id, n - 1)
+            t = self.termen.get(tid)
+            return Antwoord(200, t) if t else Antwoord(404, {"message": f"glossaryTerm instance for {tid} not found"})
         if pad.startswith("/api/v1/glossaryTerms/name/"):
             fqn = pad[len("/api/v1/glossaryTerms/name/"):]
             t = next((t for t in self.termen.values() if t["fullyQualifiedName"] == fqn and not t["deleted"]), None)
@@ -117,6 +132,21 @@ class FakeOM:
         parent_naam = json["parent"].split(".")[-1] if json.get("parent") else None
         t = self.maak(naam, parent_naam=parent_naam, description=json.get("description", ""))
         return Antwoord(201, t)
+
+    def put(self, url, data=None, headers=None):
+        pad = url.replace(self.base_url, "")
+        self.aanroepen.append(("PUT", pad))
+        if pad.endswith("/moveAsync"):
+            tid = pad.split("/")[-2]
+            if tid not in self.termen:
+                return Antwoord(404, {"message": "not found"})
+            parent_id = json.loads(data)["parent"]["id"]
+            if parent_id not in self.termen:
+                return Antwoord(404, {"message": f"glossaryTerm instance for {parent_id} not found"})
+            self.wachtende_moves[tid] = (parent_id, self.move_vertraging)
+            return Antwoord(200, {"jobId": str(uuid.uuid4()), "entityName": self.termen[tid]["name"],
+                                  "message": f"Move operation initiated for {self.termen[tid]['name']}"})
+        return Antwoord(404, {"message": f"niet nagebootst: PUT {pad}"})
 
     def patch(self, url, data=None, headers=None):
         pad = url.replace(self.base_url, "")

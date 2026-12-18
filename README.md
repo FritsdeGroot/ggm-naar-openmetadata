@@ -3,10 +3,10 @@
 Scripts om het **Gemeentelijk Gegevensmodel (GGM)** van [Gemeente Delft](https://github.com/Gemeente-Delft/Gemeentelijk-Gegevensmodel) te laden in een **self-hosted OpenMetadata Community Edition**-omgeving via de REST API.
 
 Het resultaat is een doorzoekbare, domeingestructureerde **data-glossary** met:
-- **~947 objecttypen** als Glossary Terms, elk gekoppeld aan hun (sub)domein en hoofddomein-tag (exact aantal afhankelijk van de GGM-versie en extractie)
-- **~4500 attributen** als child Glossary Terms (met type, definitie en eventuele waardelijst)
-- **~1.400 relaties** tussen objecttypen, getypeerd (generalisatie, aggregatie/compositie, associatie), als klikbare `relatedTerms` en in de beschrijving
-- **49 domeinen** als OpenMetadata Domains (hiërarchisch, conform de GGM-packagestructuur)
+- **~1.470 objecttypen** als Glossary Terms, elk gekoppeld aan hun (sub)domein en hoofddomein-tag (GGM 3.0.0, inclusief IMBOR 2025; GGM 2.5.1: ~947)
+- **~5.800 attributen** als child Glossary Terms (met type, definitie en eventuele waardelijst; GGM 2.5.1: ~4.500)
+- **~2.400 relaties** tussen objecttypen, getypeerd (generalisatie, aggregatie/compositie, associatie), als klikbare `relatedTerms` en in de beschrijving
+- **50 domeinen** als OpenMetadata Domains (hiërarchisch, conform de GGM-packagestructuur)
 
 > **Achtergrond**: dit project is onderdeel van de aanpak om een gemeentelijke metadata-/MCP-voorziening te bouwen die GGM-objecttypen, AVG-/PII-classificaties en Woo-informatiecategorieën met elkaar verbindt. De data-glossary vormt daarvoor de basislaag.
 
@@ -16,8 +16,8 @@ Het resultaat is een doorzoekbare, domeingestructureerde **data-glossary** met:
 
 - Python 3.9+
 - `sudo apt install python3-requests python3-yaml` (of via pip: `pip install requests pyyaml --break-system-packages`)
-- Self-hosted OpenMetadata Community Edition versie 2.x (getest op 2.0.2). Let op: versie 1.x wordt niet ondersteund — de relatedTerms API is gewijzigd tussen 1.x en 2.x.
-- Een bot/service-account met `Create`/`EditAll`/`ViewAll`-rechten op: Domain, Glossary, GlossaryTerm, Classification en Tag. Voor de eerste run ook `Create`/`EditAll` op Type, om de custom properties aan te maken (of doe de eerste run met een admin-token)
+- Self-hosted OpenMetadata Community Edition versie 2.x (getest op 2.1.1; eerdere versies van de pipeline op 2.0.2–2.1.0). Let op: versie 1.x wordt niet ondersteund — de relatedTerms API is gewijzigd tussen 1.x en 2.x. In OpenMetadata 2.1 laad je een nieuwe GGM-versie in een servicewindow met de goedkeuringsworkflow opgeschort; zie [Upgrade naar GGM 3.0 met OpenMetadata 2.1](https://github.com/FritsdeGroot/ggm-naar-openmetadata/wiki/15.-Upgrade-naar-GGM-3.0-met-OpenMetadata-2.1).
+- Een bot/service-account met `Create`/`EditAll`/`ViewAll`-rechten op: Domain, Glossary, GlossaryTerm, Classification en Tag. Voor de eerste run ook `Create`/`EditAll` op Type, om de custom properties aan te maken (of doe de eerste run met een admin-token). Voor `--verweesd verwijderen` ook `Delete` op GlossaryTerm
 - Back-ups van de OpenMetadata-database met een losse MySQL-client 8.3 of hoger, niet met de mysqldump uit de OpenMetadata-containers; zie [Back-up en restore](https://github.com/FritsdeGroot/ggm-naar-openmetadata/wiki/Back-up-en-restore)
 
 ---
@@ -29,18 +29,18 @@ Het resultaat is een doorzoekbare, domeingestructureerde **data-glossary** met:
 git clone https://github.com/FritsdeGroot/ggm-naar-openmetadata.git
 cd ggm-naar-openmetadata
 
-# 1. Bronbestanden genereren uit de GGM-repo → opgeslagen in data/v2.5.1/
-python3 extract_ggm.py --versie v2.5.1
+# 1. Bronbestanden genereren uit de GGM-repo (.qea) → opgeslagen in data/v3.0.0/
+python3 extract_ggm_qea.py --versie v3.0.0
 
 # 2. Omgevingsvariabelen instellen
 export OM_HOST="http://<jouw-openmetadata-ip>:8585"
 export OM_JWT_TOKEN="<jwt-token-van-de-bot>"
 
 # 3. Domeinstructuur laden
-python3 ggm_naar_openmetadata_domains.py --versie v2.5.1
+python3 ggm_naar_openmetadata_domains.py --versie v3.0.0
 
 # 4. Objecttypen, attributen en relaties laden
-python3 ggm_objecttypen_naar_openmetadata.py --versie v2.5.1 --alle --met-attributen --met-relaties
+python3 ggm_objecttypen_naar_openmetadata.py --versie v3.0.0 --alle --met-attributen --met-relaties
 ```
 
 > Gebruik altijd `http://` als je OpenMetadata-instantie geen TLS gebruikt. Een `https://`-URL op een plain-HTTP-poort geeft een `SSL: RECORD_LAYER_FAILURE`-fout bij de eerste API-aanroep.
@@ -60,18 +60,21 @@ ggm-naar-openmetadata/
 ├── ggm_eaid_migratie.py                  # Eenmalige migratie naar EAID-matching (v1.1.0)
 ├── ggm_xmi_metadata.py                   # Module: EA-metadata en tagged values uit de XMI
 ├── om_ggm_metadata.py                    # Module: custom properties en herkomst in OpenMetadata
+├── om_ggm_relaties.py                    # Module: getypeerde relaties
+├── om_ggm_verweesd.py                    # Module: verweesde termen en goedkeuringsworkflow (OM 2.1)
+├── tests/                                # Tests met een nagebootste OpenMetadata (python3 -m unittest discover -s tests)
 │
 └── data/
     ├── v2.5.1/                           # Handmatig bijgehouden bestanden per GGM-versie
     │   ├── ggm_definities.json           # Domeindefinities (afgeleid uit GGM README.md)
     │   ├── ggm_pad_naar_domain.json      # XMI-packagepad → OpenMetadata Domain FQN
     │   └── ggm_naam_disambiguatie.json   # 136 disambiguaties voor niet-unieke objecttypenamen
-    └── v3.0.0/                           # Idem voor GGM 3.0.0 (in voorbereiding bij het GGM-team)
+    └── v3.0.0/                           # Idem voor GGM 3.0.0 (154 disambiguaties)
 ```
 
 > **Gegenereerde bestanden** (`ggm_objecttypen.json`, `ggm_attributen.json`,
 > `ggm_relaties_per_object.json`, `ggm_domeinen_skos.jsonld`) worden door
-> `extract_ggm.py` ook in `data/v2.5.1/` geplaatst, maar staan in `.gitignore`
+> de extractie ook in `data/<versie>/` geplaatst, maar staan in `.gitignore`
 > — ze zijn altijd te reproduceren vanuit de officiële GGM-repo.
 
 ---
@@ -127,7 +130,8 @@ python3 extract_ggm.py --versie v2.5.1 --alleen-downloaden
 
 Vanaf GGM 3.0.0 stopt `extract_ggm.py` vóór het downloaden en verwijst naar
 `extract_ggm_qea.py`: het GGM-team werkt in de `.qea` en de XMI kan achterlopen
-(de XMI in `v3.0.0/` was op 22-11-2026 nog van 21-01-2026). Wie de XMI toch wil
+(tijdens de voorbereiding van 3.0.0 was de XMI maandenlang niet bijgewerkt; bij
+de release op 16-12-2026 wel). Wie de XMI toch wil
 gebruiken, geeft `--xmi-toestaan` op (of een lokaal bestand met `--xmi`) en
 controleert eerst of de XMI bij die release is bijgewerkt.
 
@@ -140,11 +144,11 @@ schrijft dezelfde bestanden in `data/<versie>/` als `extract_ggm.py`, zodat de
 loaders ongewijzigd werken.
 
 ```bash
-# Release-tag (downloadt v2.5.1/Gemeentelijk Gegevensmodel.qea en mkdocs.yml)
-python3 extract_ggm_qea.py --versie v2.5.1
+# Release-tag (downloadt v3.0.0/Gemeentelijk Gegevensmodel.qea en mkdocs.yml)
+python3 extract_ggm_qea.py --versie v3.0.0
 
-# Nog niet uitgebrachte versie op een branch
-python3 extract_ggm_qea.py --versie v3.0.0 --branch Voorbereidingen-Release-v3.0.0
+# Nog niet uitgebrachte versie op een branch van het GGM-team
+python3 extract_ggm_qea.py --versie v3.1.0 --branch <branch>
 
 # Lokale bestanden
 python3 extract_ggm_qea.py --versie v3.0.0 --qea "Gemeentelijk Gegevensmodel.qea" --mkdocs mkdocs.yml
@@ -170,6 +174,8 @@ geeft eenmalig inhoudelijke wijzigingen in het runrapport.
 | `--omschrijvingen <stand>` | Omschrijving van bestaande termen: `ggm-volgen` (standaard), `behouden` of `overschrijven` (zie hieronder) |
 | `--forceer-omschrijving` | Zelfde als `--omschrijvingen overschrijven` |
 | `--pipeline-accounts <a,b>` | Accounts waarmee de pipeline eerder heeft geladen (alleen voor de eerste lading met v1.3.0) |
+| `--verweesd <stand>` | Termen die niet meer in het GGM staan: `deprecated` (standaard), `verwijderen` (definitief, voor een omgeving zonder lokale gegevens zoals een demo) of `laten`. Alleen bij `--alle` |
+| `--workflow-actief-toestaan` | Toch laden als de woordenlijst reviewers heeft en de goedkeuringsworkflow actief is (normaal stopt de lading vooraf) |
 | `--data` | Pad naar `ggm_objecttypen.json` (overschrijft `--versie`) |
 | `--mapping` | Pad naar `ggm_pad_naar_domain.json` (overschrijft `--versie`) |
 | `--namen` | Pad naar `ggm_naam_disambiguatie.json` (overschrijft `--versie`) |
@@ -180,7 +186,7 @@ geeft eenmalig inhoudelijke wijzigingen in het runrapport.
 
 > **Tip**: schrijf de output weg voor controle achteraf:
 > ```bash
-> python3 ggm_objecttypen_naar_openmetadata.py --versie v2.5.1 --alle \
+> python3 ggm_objecttypen_naar_openmetadata.py --versie v3.0.0 --alle \
 >   --met-attributen --met-relaties 2>&1 | tee run_$(date +%Y%m%d_%H%M%S).log
 > grep -c "FOUT" run_*.log
 > ```
@@ -191,23 +197,31 @@ Alle scripts zijn **idempotent**: opnieuw draaien is veilig.
 
 ## Bij een nieuwe GGM-versie
 
+Laad een nieuwe GGM-versie in een **servicewindow**: maak een back-up en schort in
+OpenMetadata 2.1 de goedkeuringsworkflow `GlossaryTermApprovalWorkflow` op
+(Govern → workflows → menu → Opschorten). Zonder opschorten kunnen vervallen
+termen niet op Deprecated worden gezet en start elke bijgewerkte term de workflow;
+heeft de woordenlijst reviewers, dan stopt de lading vooraf. Zie de wikipagina
+[Upgrade naar GGM 3.0 met OpenMetadata 2.1](https://github.com/FritsdeGroot/ggm-naar-openmetadata/wiki/15.-Upgrade-naar-GGM-3.0-met-OpenMetadata-2.1).
+
 ```bash
-# Stap 1: genereer bronbestanden voor nieuwe versie (in data/v2.6.0/)
-python3 extract_ggm_qea.py --versie v2.6.0     # of: python3 extract_ggm.py --versie v2.6.0
+# Stap 1: genereer bronbestanden voor nieuwe versie (in data/v3.1.0/)
+python3 extract_ggm_qea.py --versie v3.1.0
 
 # Stap 2: kopieer handmatige bestanden als startpunt en pas aan waar nodig
-cp data/v2.5.1/ggm_definities.json        data/v2.6.0/
-cp data/v2.5.1/ggm_pad_naar_domain.json   data/v2.6.0/
-cp data/v2.5.1/ggm_naam_disambiguatie.json data/v2.6.0/
+cp data/v3.0.0/ggm_definities.json        data/v3.1.0/
+cp data/v3.0.0/ggm_pad_naar_domain.json   data/v3.1.0/
+cp data/v3.0.0/ggm_naam_disambiguatie.json data/v3.1.0/
 # → controleer naamcollisie-waarschuwingen uit stap 1
 # → controleer ggm_pad_naar_domain.json op nieuwe packagepaden
 # → update ggm_naam_disambiguatie.json voor nieuwe/gewijzigde collisies
 
-# Stap 3: laad alles opnieuw
-python3 ggm_naar_openmetadata_domains.py --versie v2.6.0
-python3 ggm_objecttypen_naar_openmetadata.py --versie v2.6.0 \
-  --alle --met-attributen --met-relaties
-# → runrapport: omschrijving_lokaal_ggm_gewijzigd beoordelen (zie Omschrijvingen)
+# Stap 3 (in het servicewindow, workflow opgeschort): laad alles opnieuw
+python3 ggm_naar_openmetadata_domains.py --versie v3.1.0
+python3 ggm_objecttypen_naar_openmetadata.py --versie v3.1.0 \
+  --alle --met-attributen --met-relaties --verweesd deprecated
+# → workflow hervatten; tweede lading: 0 schrijfacties
+# → runrapport: omschrijving_lokaal_ggm_gewijzigd, verplaatst, verweesd beoordelen
 ```
 
 Tot en met v1.2.0 hoorde bij stap 3 `--forceer-omschrijving`; zonder die vlag
@@ -299,12 +313,14 @@ resource `type` voor het bot-account (of een admin-token bij de eerste run).
 
 ### Lange runs
 
-Gemeten op OpenMetadata 2.0.2 (VM, 4 vCPU):
+Gemeten op een VM met 4 vCPU:
 
 | Situatie | Duur | API-aanroepen |
 |---|---|---|
-| Eerste lading in een lege omgeving (`--alle --met-attributen --met-relaties`) | ~17 min | ~14.100 (gem. 73 ms) |
-| Herlading zonder wijzigingen | ~10 s | ~160 |
+| Eerste lading in een lege omgeving, GGM 2.5.1 (OpenMetadata 2.0.2) | ~17 min | ~14.100 (gem. 73 ms) |
+| GGM 3.0.0 na 2.5.1, workflow opgeschort (OpenMetadata 2.1.1) | ~1,5 uur | ~20.600 (gem. 237 ms) |
+| Idem met de workflow actief | ~2,5 uur | ~20.000 (gem. 411 ms) |
+| Herlading zonder wijzigingen (GGM 3.0.0, OpenMetadata 2.1.1) | ~2,5 min | ~100 |
 
 De duur hangt af van de omgeving. Het script toont per objecttype de
 voortgang met een geschatte resttijd, en na 60 seconden zonder uitvoer een

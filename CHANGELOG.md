@@ -7,15 +7,16 @@ en dit project volgt [Semantic Versioning](https://semver.org/lang/nl/).
 
 ## [Unreleased]
 
-> Concept voor v1.3.0. De aantallen voor GGM 3.0.0 zijn gemeten met de
-> officiële release (tag `v3.0.0`, 16-12-2026) op OpenMetadata 2.1.1
-> (test-VM, 18-12-2026).
+## [1.3.0] - 2026-12-18
+
+Voor de officiële release van GGM 3.0.0 (tag `v3.0.0`, 16-12-2026). De aantallen
+zijn gemeten op OpenMetadata 2.1.1 (test-VM, 18-12-2026).
 
 ### Toegevoegd
 - `extract_ggm_qea.py`: extractie uit de EA-repository (`.qea`, een
   SQLite-database) in plaats van de XMI-export. Het GGM-team leest zijn eigen
   pijplijn sinds 29-10-2026 uit de `.qea`; de XMI is daar "alleen nog een
-  download" en is voor 3.0.0 nog niet bijgewerkt. Het script schrijft dezelfde
+  download" en kan achterlopen. Het script schrijft dezelfde
   bestanden in `data/<versie>/` als `extract_ggm.py`; de loaders werken
   ongewijzigd. De `.qea` en `mkdocs.yml` worden uit de GGM-repo gedownload
   (`--versie`, `--branch`) of lokaal gelezen (`--qea`, `--mkdocs`).
@@ -468,7 +469,8 @@ OpenMetadata Community Edition.
   filteringsverschil is in `extract_ggm.py` (bijv. `DIAGRAM_PREFIX_PATTERN` of
   `clean_naam`) of een verschil in de gebruikte XMI-versie.
 
-[Unreleased]: https://github.com/FritsdeGroot/ggm-naar-openmetadata/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/FritsdeGroot/ggm-naar-openmetadata/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/FritsdeGroot/ggm-naar-openmetadata/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/FritsdeGroot/ggm-naar-openmetadata/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/FritsdeGroot/ggm-naar-openmetadata/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/FritsdeGroot/ggm-naar-openmetadata/releases/tag/v1.0.0
